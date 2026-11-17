@@ -1,0 +1,3 @@
+# Limits for the lints in the workspace `Cargo.toml` (`docs/guidelines/coding.md`).
+too-many-lines-threshold = 100
+allow-unwrap-in-tests = true

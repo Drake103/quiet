@@ -1,0 +1,38 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+# `cargo run`, `cargo test` and `cargo build` mean the game.
+default-members = ["crates/quiet"]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+publish = false
+
+[workspace.dependencies]
+# Pinned exactly and upgraded deliberately (ADR 0001); 0.20.1 for its renderer (ADR 0009). hlk, blocks and berlin
+# are on 0.19.1: what is copied from them is ported as it is copied.
+bevy = "=0.20.1"
+clap = { version = "4", features = ["derive"] }
+# A character's table of clips (`assets/characters/*.ron`): the RON and serde Bevy already builds.
+ron = "0.12"
+serde = { version = "1", features = ["derive"] }
+
+# The rules `docs/guidelines/coding.md` states, checked by the build. Every crate opts in with
+# `[lints] workspace = true`; every library crate also refuses printing (`#![warn(...)]` in `lib.rs`).
+[workspace.lints.clippy]
+cast_possible_truncation = "warn"
+cast_sign_loss = "warn"
+cast_possible_wrap = "warn"
+unwrap_used = "warn"
+too_many_lines = "warn"
+
+# Bevy's recommended profile: light optimisation for our code, full for dependencies.
+[profile.dev]
+opt-level = 1
+# Line tables keep backtraces; full debug info made each of hlk's test binaries 1.9 GB.
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false

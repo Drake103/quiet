@@ -1,0 +1,18 @@
+// Written by tools/blender/character.py: each clip's kind, seconds and ground velocity (x, z) in m/s,
+// in the glTF's space, which faces +Z. The clips play in place.
+(
+    clips: [
+        (name: "idle", kind: Idle, seconds: 10.0000, velocity: (0.0000, -0.0000)),
+        (name: "jog_forward", kind: Cycle, seconds: 0.8333, velocity: (0.0000, 2.1914)),
+        (name: "jog_backward", kind: Cycle, seconds: 0.8000, velocity: (-0.0000, -2.0172)),
+        (name: "jog_strafe_left", kind: Cycle, seconds: 0.7000, velocity: (2.5510, 0.0000)),
+        (name: "jog_strafe_right", kind: Cycle, seconds: 0.7333, velocity: (-2.0332, 0.0050)),
+        (name: "jog_diagonal_forward_1", kind: Cycle, seconds: 0.8333, velocity: (1.6451, 1.6243)),
+        (name: "jog_diagonal_forward_2", kind: Cycle, seconds: 0.8000, velocity: (-1.7311, 1.7320)),
+        (name: "jog_diagonal_backward_1", kind: Cycle, seconds: 0.8333, velocity: (1.5209, -1.5458)),
+        (name: "jog_diagonal_backward_2", kind: Cycle, seconds: 0.7333, velocity: (-1.3867, -1.3626)),
+        (name: "jump_up", kind: Once, seconds: 0.8333, velocity: (-0.0531, -0.0912)),
+        (name: "fall_to_landing", kind: Once, seconds: 0.8333, velocity: (0.0467, 0.0929)),
+        (name: "death_from_front", kind: Once, seconds: 3.2667, velocity: (0.0718, 0.2760)),
+    ],
+)

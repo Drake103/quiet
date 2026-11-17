@@ -1,0 +1,11 @@
+/target/
+# Research, screenshots, traces, recordings and anything large live outside the repository in
+# /home2/quiet-research (docs/how-to/research.md). These catch what strays in here by mistake.
+/research/
+/shots/
+*.trace.json
+.idea/
+.vscode/
+
+# Python's bytecode cache (tools/docs)
+__pycache__/

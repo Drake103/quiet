@@ -1,0 +1,15 @@
+[package]
+name = "quiet"
+description = "An open-world co-op stealth game for up to sixteen players"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+bevy.workspace = true
+clap.workspace = true
+ron.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

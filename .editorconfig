@@ -1,0 +1,16 @@
+# What every file in this repository already does, written down so an editor keeps doing it
+# (docs/guidelines/coding.md). Line endings are deliberately absent: .gitattributes normalises them in
+# the repository and leaves the working tree native, and a second opinion here would fight it on Windows.
+root = true
+
+[*]
+charset = utf-8
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[{*.rs,*.wgsl,*.toml}]
+indent_style = space
+indent_size = 4
+
+[*.md]
+trim_trailing_whitespace = false
