@@ -45,13 +45,14 @@ what proves a change done: [`docs/how-to/verify.md`](docs/how-to/verify.md).
 ```bash
 export CARGO_TARGET_DIR=/home2/quiet-research/target   # /workplace is short of room
 cargo build                                    # first build compiles Bevy: ~4 minutes
-cargo run                                      # the soldier at the outpost: WASD, C crouch, Z prone, Shift sprint, Alt walk
+cargo run                                      # the soldier at the outpost: mouse looks, WASD, C crouch, Z prone,
+#   Shift sprint, Alt walk, right button aims and strafes, Escape frees the cursor
 cargo run -- --headless --frames 90            # unattended, no window: logs `ran 90 ticks`, exits 0
 cargo run -- --frames 60 --screenshot /home2/quiet-research/shots/x.png   # look at it
 cargo run -- --lineup --frames 20 --screenshot /home2/quiet-research/shots/lineup.png   # every clip of the character
 cargo run -- --move 0,1 --stance crouch --orbit 90 --frames 104 --screenshot /home2/quiet-research/shots/crouch.png
 #   a fixed input (right, forward), a stance (stand, crouch, prone), a pace (walk, run, sprint) and the camera
-#   round the soldier (90: from its right side) instead of the keys; the log's `X ms a frame` is the run's second half
+#   round the soldier (90: from its right side) instead of the keys (--aim: the rifle shouldered); the log's `X ms a frame` is the run's second half
 blender -b --factory-startup -P tools/blender/character.py -- --synty ~/workplace/synty \
     --clips /home2/quiet-research/sources/mixamo --out assets/characters   # remake the character (5 s)
 blender -b --factory-startup -P tools/blender/props.py -- --synty ~/workplace/synty --out assets/props   # the props
@@ -109,7 +110,9 @@ them in the same change.
   generated; grass near the eye leans in the wind on the CPU, until P4.3
 - [ADR 0011](docs/adr/0011-the-body-is-posed-every-frame.md): the driven soldier's body is posed every frame from a gait's
   numbers (`crates/quiet/src/motion.rs`), fitted to the reference recording; no clips for locomotion
-- [ADR 0012](docs/adr/0012-the-body-faces-the-way-it-goes.md): the body turns to face the way it goes; no strafing until aiming
+- [ADR 0012](docs/adr/0012-the-body-faces-the-way-it-goes.md): the body turns to face the way it goes
+- [ADR 0013](docs/adr/0013-the-mouse-looks-and-the-right-button-aims.md): the mouse looks without a button; the right button aims:
+  the rifle shouldered, the body strafing
 
 ## ADR process
 
@@ -132,6 +135,6 @@ line (the only edit ever allowed). Once a decision has an ADR, specs state the o
 
 ## Sources
 
-- [`docs/adr/`](docs/adr): ADRs 0001–0012
+- [`docs/adr/`](docs/adr): ADRs 0001–0013
 - `~/workplace/berlin/CLAUDE.md`, `~/workplace/hlk/CLAUDE.md`, `~/workplace/k23/CLAUDE.md`,
   `~/workplace/blocks/CLAUDE.md`: the doc and ADR process, coding rules and session workflow this project copies

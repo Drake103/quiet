@@ -36,6 +36,7 @@ error.
 | `SPRINT` | 6.5 m/s | 0.4 s | 32% | trunk 31° forward, heels kicked up, arms pumping |
 | `CROUCH` | 3.2 m/s | 0.7 s | 36% | back pitched 45°, head up, hips at 0.7 of standing, arms carried low in front, feet landing ahead; still, it kneels on the right knee |
 | `SNEAK` | 1.3 m/s | 0.95 s | 62% | the crouch at a walk |
+| `AIM` | 1.8 m/s | 0.5 s | 60% | upright behind the rifle, feet apart, any way without turning |
 | `CRAWL` | 1.2 m/s | 0.8 s | — | face down on the elbows, a knee drawn up beside the body as the other arm reaches, shoulders rocking |
 
 **The pose.** `Rig::pose` takes the gait, the place in the stride, the body's velocity and acceleration in its own
@@ -60,14 +61,21 @@ is a dive forward.
 
 ## Showing it
 
-- **Driven** (the default): one soldier south of the outpost, following the ground's height. WASD moves it the
-  way the view looks, and its body turns to face the way it goes, the short way round
-  ([ADR 0012](../adr/0012-the-body-faces-the-way-it-goes.md)); C crouches and Z lies down (each again stands); Shift sprints and Alt walks, or
-  sneaks crouched, while held; the mouse turns the view while the right button is held, and the head looks with it. The
-  camera sits 4 m behind the right shoulder and above it, tilted down (`TILT`), lower and nearer for a body lying
-  down, never under the ground; its field of view widens from 52° to 60° in a sprint.
-  `--move RIGHT,FORWARD` (each −1 to 1) with `--stance`, `--pace` and `--orbit DEGREES` (the camera round the
-  soldier: 90 from its right side) drives it instead of the keys, for unattended runs.
+- **Driven** (the default): one soldier south of the outpost, following the ground's height. The window holds
+  the cursor and the mouse turns the view (Escape lets the cursor go, a click takes it back). WASD moves the
+  soldier the way the view looks, and its body turns to face the way it goes, the short way round
+  ([ADR 0012](../adr/0012-the-body-faces-the-way-it-goes.md)); C crouches and Z lies down (each again stands);
+  Shift sprints and Alt walks, or sneaks crouched, while held. The camera sits 4 m behind the right shoulder and
+  above it, tilted down (`TILT`), lower and nearer for a body lying down, never under the ground; its field of
+  view widens from 52° to 60° in a sprint.
+- **Aiming** ([ADR 0013](../adr/0013-the-mouse-looks-and-the-right-button-aims.md)): while the right mouse button is held, standing or crouched, the body
+  faces where the view looks and steps any way without turning (`Gait::AIM`, 1.8 m/s; crouched `Gait::AIM_LOW`,
+  and still, it kneels); going sideways its feet step apart and together, never across. The rifle comes from the
+  back to the right shoulder, pointed along the view, a hand at its grip and the other ahead on its guard, each
+  arm solved from shoulder to hand; the camera closes to 1.9 m behind the shoulder and narrows to 38°; a dot
+  marks the middle of the screen.
+- **Unattended**: `--move RIGHT,FORWARD` (each −1 to 1) with `--stance`, `--pace`, `--aim` and `--orbit DEGREES`
+  (the camera round the soldier: 90 from its right side) drives it instead of the keys and the mouse.
 - **`--lineup`**: one soldier a captured clip, six a row, facing the camera; the log names each place.
 
 An unattended run counts its ticks from when the character has loaded, so `--frames N --screenshot` pictures the
@@ -77,20 +85,24 @@ same moment every time.
 
 - **The soldier moves in the client alone**, with no collision; the server's walker
   ([roadmap P1.2](../plans/roadmap.md#phase-1--the-spine-sixteen-players-on-one-server)) replaces that.
-- No vault, lean, aim, takedown or carry ([animations](../plans/animations.md)). No strafing: the body always
-  faces the way it goes, until aiming needs otherwise; the head does not turn to where the view looks.
+- No shot is fired: aiming points the rifle and nothing more (roadmap P2.4). No aiming lying down; the head does
+  not come down to the sights; the rifle points along the view from the shoulder, not at what the dot is on.
+- No vault, lean, takedown or carry ([animations](../plans/animations.md)); not aiming, the head does not turn
+  to where the view looks.
 - Computed motion has no weight shift or overshoot; feet stay level on a slope; the kneeling foot is not turned
   onto its toes.
-- No fingers move; the rifle stays on the back.
+- No fingers move: the hands rest on the rifle open.
 - The captured clips are seen only in the lineup.
 
 ## Sources
 
-- `crates/quiet/src/motion.rs`: `Gait`, `Rig`, `Moving`, `Pose`, `BONES`; tests
+- `crates/quiet/src/motion.rs`: `Gait`, `Rig`, `Moving`, `Pose`, `BONES`, `rifle_turn`; tests
   `a_planted_foot_stays_where_it_was_put`, `a_step_ends_where_the_next_begins`,
-  `a_leg_keeps_its_bones_lengths_and_bends_forward`, `a_gait_eases_into_another`
+  `a_leg_keeps_its_bones_lengths_and_bends_forward`, `a_gait_eases_into_another`,
+  `a_shouldered_rifle_points_along_the_sight_with_its_top_up`
 - `crates/quiet/src/character.rs`: `read_clips`, `Stance`, `Pace`, `steer`, `facing`, `turned`, `follow`, `STILL`,
   `EASE`, `TILT`, `PER_ROW`; tests `the_converted_soldiers_table_reads`,
   `every_stance_and_pace_has_a_gait_that_goes`, `a_body_faces_the_way_it_goes_and_turns_the_short_way`
 - `tools/blender/character.py`, `assets/characters/soldier.ron`
-- `/home2/quiet-research/shots/pm-sides.jpg`, `pm-crouch-side.jpg`, `pm-views.jpg` (2026-11-17)
+- `/home2/quiet-research/shots/pm-sides.jpg`, `pm-crouch-side.jpg`, `pm-views.jpg`, `diag-after.jpg`, `aim-2.jpg`
+  (2026-11-17)

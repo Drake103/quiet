@@ -38,7 +38,7 @@ come from Mixamo for now ([ADR 0006](../adr/0006-mixamo-clips-retargeted-onto-sy
 | | climb up 1.2 m | once | Need | "Climbing", "Climb Up Wall" | P2.1 |
 | | jump, fall, land | once | **Have** (jump up, fall to landing) | "Jumping Up", "Falling To Landing" | P0.3 |
 | Lean and aim | lean left/right (standing, crouched) | idle | Need | "Lean Left/Right" (or made by turning the spine in code) | P2.1 |
-| | aim pistol, rifle (standing, crouched, prone) | idle | Need | "Pistol Idle", "Rifle Aiming Idle", "Prone Aiming" | P2.4 |
+| | aim rifle (standing, crouched) | idle | **Have** (posed live: the rifle shouldered, the arms solved onto it); pistol and prone Need | "Pistol Idle", "Rifle Aiming Idle", "Prone Aiming" | P0.7 |
 | | fire, reload pistol and rifle | once | Need | "Shooting", "Reloading" | P2.4 |
 | | throw (a stone) | once | Need | "Throw" | P2.6 |
 | | binoculars | idle | Need | "Looking Through Binoculars" (or a pose) | P2.6 |

@@ -128,7 +128,7 @@ The netcode, proven with bots and measured before a game is built on it.
 - **P2.2 The camera.** Over the shoulder, shoulders swapped, closer to aim, kept out of walls.
 - **P2.3 A person.** P0.6's posing driven by the walker's state rather than the keys, and by what is replicated
   for others; the vault, the lean and turning on the spot as pose functions ([animations](animations.md)).
-- **P2.4 Shooting.** k23's shots and lag compensation; hit volumes per stance (hlk's); the dart, the suppressed
+- **P2.4 Shooting.** Aiming is posed already ([ADR 0013](../adr/0013-the-mouse-looks-and-the-right-button-aims.md)); k23's shots and lag compensation; hit volumes per stance (hlk's); the dart, the suppressed
   pistol, the rifle; damage and the downed state.
 - **P2.5 A first outpost.** A 256 m terrain patch as a parry3d heightfield and a mesh; an outpost blocked out from
   Synty pieces and blocks' Blender props at metre scale; doors (k23's); each prop's collision baked by the tool.
@@ -271,4 +271,4 @@ custom maps (berlin's file transfer). Each is planned when Phase 7 is done.
 - The user's request, 2026-11-17
 - `/home2/quiet-research/notes/harvest-k23.md`, `harvest-hlk.md`, `harvest-blocks.md`, `harvest-berlin.md`,
   `bevy-0.19-crates.md` (2026-11-17)
-- [ADR 0001](../adr/0001-rust-and-bevy-0-19-1-as-the-foundation.md) to [ADR 0012](../adr/0012-the-body-faces-the-way-it-goes.md)
+- [ADR 0001](../adr/0001-rust-and-bevy-0-19-1-as-the-foundation.md) to [ADR 0013](../adr/0013-the-mouse-looks-and-the-right-button-aims.md)

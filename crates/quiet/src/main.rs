@@ -20,7 +20,7 @@ use bevy::prelude::*;
 use bevy::render::RenderPlugin;
 use bevy::render::view::window::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk};
 use bevy::time::TimeUpdateStrategy;
-use bevy::window::PresentMode;
+use bevy::window::{CursorGrabMode, CursorOptions, PresentMode};
 use clap::Parser;
 
 /// The simulation's rate: 30 ticks a second, on the server and in every client's prediction (ADR 0003).
@@ -62,6 +62,9 @@ struct Args {
     /// With --move: how fast a standing soldier goes.
     #[arg(long, value_enum, default_value_t, requires = "walk")]
     pace: character::Pace,
+    /// With --move: the soldier aims its rifle where the view looks, and steps without turning.
+    #[arg(long, requires = "walk")]
+    aim: bool,
     /// With --move: see the soldier from this many degrees round it (90: from its right side).
     #[arg(long, value_name = "DEGREES", default_value_t = 0.0, requires = "walk", allow_hyphen_values = true)]
     orbit: f32,
@@ -98,10 +101,16 @@ fn app(args: Args) -> Result<App, String> {
         let clips = character::read_clips(Path::new(ASSETS))?;
         // An unattended run draws as fast as it can, so its frame time is the machine's, not the screen's.
         let present_mode = if args.frames.is_some() { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync };
+        // A window someone sits at holds the cursor, so the mouse looks round; an unattended one leaves it be.
+        let cursor = if args.frames.is_some() {
+            CursorOptions::default()
+        } else {
+            CursorOptions { grab_mode: CursorGrabMode::Locked, visible: false, ..default() }
+        };
         let window = Window { title: "Quiet".into(), present_mode, ..default() };
         app.add_plugins(
             DefaultPlugins
-                .set(WindowPlugin { primary_window: Some(window), ..default() })
+                .set(WindowPlugin { primary_window: Some(window), primary_cursor_options: Some(cursor), ..default() })
                 .set(AssetPlugin { file_path: ASSETS.into(), ..default() })
                 // A screenshot waits for every pipeline, or it leaves out whatever is still compiling.
                 .set(RenderPlugin { synchronous_pipeline_compilation: args.screenshot.is_some(), ..default() }),
@@ -111,7 +120,7 @@ fn app(args: Args) -> Result<App, String> {
             character::Show::Lineup
         } else {
             let orbit = args.orbit.to_radians();
-            character::Show::Drive { input: args.walk, stance: args.stance, pace: args.pace, orbit }
+            character::Show::Drive { input: args.walk, stance: args.stance, pace: args.pace, aim: args.aim, orbit }
         };
         character::plugin(&mut app, clips, show);
     }

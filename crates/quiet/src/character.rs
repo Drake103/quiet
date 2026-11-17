@@ -11,6 +11,7 @@ use std::path::Path;
 use bevy::gltf::Gltf;
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
+use bevy::window::{CursorGrabMode, CursorOptions};
 use bevy::world_serialization::{WorldAsset, WorldAssetRoot, WorldInstanceReady};
 use clap::ValueEnum;
 use serde::Deserialize;
@@ -29,8 +30,8 @@ const LOOK_PER_PIXEL: f32 = 0.003;
 const EASE: f32 = 9.0;
 /// The view's tilt at rest, radians: a little down on the soldier, as the reference recording's camera is.
 const TILT: f32 = -0.14;
-/// The camera's field of view, degrees, widened in a sprint.
-const FOV: (f32, f32) = (52.0, 60.0);
+/// The camera's field of view, degrees: at rest, widened in a sprint, narrowed along the sights.
+const FOV: (f32, f32, f32) = (52.0, 60.0, 38.0);
 
 /// A captured clip, by its name in the glTF. The table also holds what the converter measured of it (its kind,
 /// length and ground velocity), which nothing reads now that the driven soldier is posed, not played.
@@ -78,8 +79,8 @@ struct ClipsFile {
 #[derive(Resource, Clone, Copy, Debug)]
 pub enum Show {
     /// One soldier, driven by the keys, or for unattended runs by a fixed (right, forward) input in -1..1 in a
-    /// fixed stance at a fixed pace, seen from `orbit` radians round it from behind.
-    Drive { input: Option<Vec2>, stance: Stance, pace: Pace, orbit: f32 },
+    /// fixed stance at a fixed pace, aiming or not, seen from `orbit` radians round it from behind.
+    Drive { input: Option<Vec2>, stance: Stance, pace: Pace, aim: bool, orbit: f32 },
     /// Every captured clip on a soldier of its own.
     Lineup,
 }
@@ -113,6 +114,8 @@ struct Soldier {
     gait: Gait,
     /// 0..1 through its stride.
     phase: f32,
+    /// 0 with the rifle on its back, 1 aiming it.
+    aim: f32,
     /// In the lineup, the one clip it plays.
     clip: Option<usize>,
 }
@@ -121,9 +124,13 @@ impl Soldier {
     fn new(stance: Stance, pace: Pace, clip: Option<usize>) -> Self {
         // It begins standing, and eases into whatever stance it was asked for.
         let (velocity, push) = (Vec2::ZERO, Vec2::ZERO);
-        Soldier { stance, pace, velocity, push, heading: 0.0, gait: Gait::WALK, phase: 0.0, clip }
+        Soldier { stance, pace, velocity, push, heading: 0.0, gait: Gait::WALK, phase: 0.0, aim: 0.0, clip }
     }
 }
+
+/// The dot at the middle of the screen while aiming.
+#[derive(Component)]
+struct Crosshair;
 
 /// The view's turn and tilt, radians, and the height it looks past the soldier at.
 #[derive(Resource)]
@@ -177,6 +184,21 @@ fn ready(
             let at = Transform::from_xyz(0.0, 0.0, 14.0);
             spawn_soldier(&mut commands, &character, at, Soldier::new(stance, pace, None));
             commands.spawn(crate::look::camera());
+            // A dot where the rifle points, shown while aiming.
+            commands.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Percent(50.0),
+                    top: Val::Percent(50.0),
+                    width: Val::Px(4.0),
+                    height: Val::Px(4.0),
+                    margin: UiRect::all(Val::Px(-2.0)),
+                    ..default()
+                },
+                BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.85)),
+                Visibility::Hidden,
+                Crosshair,
+            ));
         }
         Show::Lineup => {
             // Rows facing the camera on the open ground south of the outpost, in the table's order.
@@ -240,25 +262,40 @@ fn spawn_soldier(commands: &mut Commands, character: &Character, at: Transform, 
     };
 }
 
-/// The mouse turns the view while its right button is held.
-fn look(buttons: Res<ButtonInput<MouseButton>>, motion: Res<AccumulatedMouseMotion>, mut view: ResMut<View>) {
-    if buttons.pressed(MouseButton::Right) {
-        view.yaw -= motion.delta.x * LOOK_PER_PIXEL;
-        view.pitch = (view.pitch - motion.delta.y * LOOK_PER_PIXEL).clamp(-1.2, 0.6);
+/// The mouse turns the view while the window holds the cursor: a click takes it, Escape lets it go.
+fn look(
+    keys: Res<ButtonInput<KeyCode>>,
+    buttons: Res<ButtonInput<MouseButton>>,
+    motion: Res<AccumulatedMouseMotion>,
+    mut cursors: Query<&mut CursorOptions>,
+    mut view: ResMut<View>,
+) {
+    for mut cursor in &mut cursors {
+        if keys.just_pressed(KeyCode::Escape) {
+            (cursor.grab_mode, cursor.visible) = (CursorGrabMode::None, true);
+        } else if buttons.any_just_pressed([MouseButton::Left, MouseButton::Right]) {
+            (cursor.grab_mode, cursor.visible) = (CursorGrabMode::Locked, false);
+        }
+        if cursor.grab_mode == CursorGrabMode::Locked {
+            view.yaw -= motion.delta.x * LOOK_PER_PIXEL;
+            view.pitch = (view.pitch - motion.delta.y * LOOK_PER_PIXEL).clamp(-1.2, 0.6);
+        }
     }
 }
 
 /// The driven soldier, by the keys or `--move`: WASD moves it the way the view looks, C crouches and Z lies down
-/// (each again stands), Shift sprints and Alt walks while held. Its body turns to face the way it goes; its
+/// (each again stands), Shift sprints and Alt walks while held. Its body turns to face the way it goes. With the
+/// right mouse button held it aims: the body faces where the view looks and steps any way without turning. Its
 /// speed, its facing and its gait ease toward what is asked.
 fn steer(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
+    buttons: Res<ButtonInput<MouseButton>>,
     show: Res<Show>,
     view: Res<View>,
     mut soldiers: Query<(&mut Transform, &mut Soldier)>,
 ) {
-    let Show::Drive { input: fixed, .. } = *show else { return };
+    let Show::Drive { input: fixed, aim: fixed_aim, .. } = *show else { return };
     let input = fixed.unwrap_or_else(|| {
         let axis = |plus, minus| f32::from(u8::from(keys.pressed(plus))) - f32::from(u8::from(keys.pressed(minus)));
         Vec2::new(axis(KeyCode::KeyD, KeyCode::KeyA), axis(KeyCode::KeyW, KeyCode::KeyS))
@@ -281,7 +318,15 @@ fn steer(
                 Pace::Run
             };
         }
-        let asked = gait(soldier.stance, soldier.pace);
+        // A body lying down does not aim.
+        let aiming = soldier.stance != Stance::Prone
+            && if fixed.is_some() { fixed_aim } else { buttons.pressed(MouseButton::Right) };
+        soldier.aim += (f32::from(u8::from(aiming)) - soldier.aim) * share;
+        let asked = match (aiming, soldier.stance) {
+            (true, Stance::Crouch) => Gait::AIM_LOW,
+            (true, _) => Gait::AIM,
+            (false, stance) => gait(stance, soldier.pace),
+        };
         soldier.gait = soldier.gait.toward(asked, share);
         let wanted = Vec2::new(asked_way.x, asked_way.z) * asked.speed;
         let before = soldier.velocity;
@@ -290,7 +335,10 @@ fn steer(
             let push = (soldier.velocity - before) / seconds;
             soldier.push = soldier.push + (push - soldier.push) * share;
         }
-        if wanted.length() > STILL {
+        // Aiming, the body faces where the view looks; otherwise the way it is asked to go.
+        if aiming {
+            soldier.heading = turned(soldier.heading, view.yaw, (share * 2.0).min(1.0));
+        } else if wanted.length() > STILL {
             soldier.heading = turned(soldier.heading, facing(wanted), share);
         }
         if soldier.velocity.length() > STILL {
@@ -331,7 +379,10 @@ fn pose(
             phase: soldier.phase,
             velocity: own(soldier.heading, soldier.velocity),
             push: own(soldier.heading, soldier.push),
-            look: (TILT - view.pitch) * 0.6,
+            // Along the sights the head and the rifle look exactly where the view does; otherwise the head
+            // follows it part of the way.
+            look: (TILT - view.pitch) * 0.6 * (1.0 - soldier.aim) - view.pitch * soldier.aim,
+            aim: soldier.aim,
             seconds: time.elapsed_secs(),
         };
         // The model is turned half round under the soldier; a foot asks how the ground under it lies.
@@ -346,19 +397,22 @@ fn pose(
 /// What of a camera follows the soldier: where it is and how wide it sees.
 type Lens = (&'static mut Transform, &'static mut Projection);
 
-/// The camera over the driven soldier's right shoulder, as low as the soldier is, wider in a sprint.
+/// The camera over the driven soldier's right shoulder, as low as the soldier is, wider in a sprint; aiming, close
+/// behind the shoulder and narrow, with the dot where the rifle points.
 fn follow(
     time: Res<Time>,
     view: Res<View>,
     show: Res<Show>,
     soldiers: Query<(&Transform, &Soldier)>,
     mut cameras: Query<Lens, (With<Camera3d>, Without<Soldier>)>,
+    mut crosshairs: Query<&mut Visibility, With<Crosshair>>,
 ) {
     let (Show::Drive { orbit, .. }, Some((at, soldier))) = (*show, soldiers.iter().next()) else { return };
     let gait = soldier.gait;
     // The eye is past the shoulder: lower as the hips are, on the ground with a body lying down.
     let mut shoulder = (0.25 + 1.2 * gait.hips_still).lerp(0.45, gait.down);
     let mut behind = Vec3::new(0.55, 0.55, 4.0).lerp(Vec3::new(0.4, 0.3, 2.2), gait.down);
+    behind = behind.lerp(Vec3::new(0.5, 0.25, 1.9), soldier.aim);
     if orbit != 0.0 {
         // Seen from round the side, the whole body is in the middle of the frame.
         (shoulder, behind) = (0.9_f32.lerp(0.4, gait.down), Vec3::new(0.0, 0.35, 3.6));
@@ -372,11 +426,14 @@ fn follow(
         // Never under the ground it stands over.
         let ground = crate::ground::height(camera.translation.x, camera.translation.z);
         camera.translation.y = camera.translation.y.max(ground + 0.25);
-        camera.look_at(pivot + look * Vec3::new(0.0, 0.0, -10.0), Vec3::Y);
+        camera.look_at(pivot + look * Vec3::new(behind.x * soldier.aim, 0.0, -10.0), Vec3::Y);
         if let Projection::Perspective(lens) = &mut *projection {
-            let wanted = FOV.0.lerp(FOV.1, sprinting).to_radians();
+            let wanted = FOV.0.lerp(FOV.1, sprinting).lerp(FOV.2, soldier.aim).to_radians();
             lens.fov += (wanted - lens.fov) * eased(time.delta_secs());
         }
+    }
+    for mut crosshair in &mut crosshairs {
+        *crosshair = if soldier.aim > 0.5 && orbit == 0.0 { Visibility::Visible } else { Visibility::Hidden };
     }
 }
 

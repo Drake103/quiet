@@ -15,6 +15,13 @@ const FORWARD: Vec3 = Vec3::Z;
 const LEFT: Vec3 = Vec3::X;
 const UP: Vec3 = Vec3::Y;
 
+/// The rifle's node, by its name in the character's file; half its length, metres; and, as it hangs on the back
+/// at rest (`tools/blender/character.py`, `sling`), which way its muzzle points and which way is up for it.
+const RIFLE: &str = "rifle";
+const RIFLE_HALF: f32 = 0.5;
+const RIFLE_MUZZLE: Vec3 = Vec3::new(0.422_885_7, -0.906_183_6, 0.0);
+const RIFLE_TOP: Vec3 = Vec3::new(0.906_183_6, 0.422_885_7, 0.0);
+
 /// The bones a pose turns, by Synty's names. The rest follow their parents.
 const BONES: [&str; 20] = [
     "Hips",
@@ -144,6 +151,23 @@ impl Gait {
     };
     /// A crouch at a walk, for stealing up on someone.
     pub const SNEAK: Gait = Gait { speed: 1.3, period: 0.95, duty: 0.62, lift: 0.1, ..Gait::CROUCH };
+    /// Aiming: a short even step any way, the trunk upright behind the rifle, feet apart.
+    pub const AIM: Gait = Gait {
+        speed: 1.8,
+        period: 0.5,
+        duty: 0.6,
+        lift: 0.07,
+        hips: 0.95,
+        hips_still: 0.96,
+        bob: 0.01,
+        lean: 0.03,
+        lean_still: 0.06,
+        twist: 0.03,
+        stagger: 0.14,
+        ..Gait::WALK
+    };
+    /// Aiming from a crouch: the sneak, the back straighter so the rifle is level.
+    pub const AIM_LOW: Gait = Gait { lean: 0.28, lean_still: 0.2, ..Gait::SNEAK };
     /// Its crawl: 0.8 s a stride, a knee drawn up beside the body as the other arm reaches, the shoulders
     /// rocking.
     pub const CRAWL: Gait = Gait { speed: 1.2, period: 0.8, duty: 0.6, down: 1.0, ..Gait::WALK };
@@ -184,6 +208,8 @@ pub struct Moving {
     pub push: Vec2,
     /// Radians the head looks down by.
     pub look: f32,
+    /// 0 with the rifle on the back, 1 with it at the shoulder, pointed where the head looks.
+    pub aim: f32,
     /// Seconds, for breath.
     pub seconds: f32,
 }
@@ -195,6 +221,11 @@ pub struct Rig {
     bones: HashMap<&'static str, usize>,
     thigh: f32,
     shin: f32,
+    upper_arm: f32,
+    forearm: f32,
+    /// The rifle's node, if the model carries one, and which nodes a pose may move.
+    rifle: Option<usize>,
+    posed: Vec<bool>,
 }
 
 struct Node {
@@ -206,10 +237,12 @@ struct Node {
     turn: Quat,
 }
 
-/// A pose: the model-space rotation of each posed bone, by its node, and where the hips are.
+/// A pose: the model-space rotation of each posed bone, by its node; where the hips are; and where the rifle is
+/// held and how it is turned, when it is not on the back.
 pub struct Pose {
     turns: Vec<(usize, Quat)>,
     hips: Vec3,
+    held: Option<(Vec3, Quat)>,
 }
 
 impl Rig {
@@ -219,7 +252,16 @@ impl Rig {
         children: &Query<&Children>,
         nodes: &Query<(&Name, &Transform, &ChildOf)>,
     ) -> Result<Rig, String> {
-        let mut rig = Rig { nodes: Vec::new(), bones: HashMap::default(), thigh: 0.0, shin: 0.0 };
+        let mut rig = Rig {
+            nodes: Vec::new(),
+            bones: HashMap::default(),
+            thigh: 0.0,
+            shin: 0.0,
+            upper_arm: 0.0,
+            forearm: 0.0,
+            rifle: None,
+            posed: Vec::new(),
+        };
         let mut index = HashMap::<Entity, usize>::default();
         for entity in children.iter_descendants(root) {
             let Ok((name, local, parent)) = nodes.get(entity) else { continue };
@@ -236,6 +278,11 @@ impl Rig {
                 }
                 rig.bones.insert(bone, rig.nodes.len());
             }
+            if name.as_str() == RIFLE {
+                rig.rifle = Some(rig.nodes.len());
+            }
+            rig.posed
+                .push(rig.bones.values().any(|&bone| bone == rig.nodes.len()) || rig.rifle == Some(rig.nodes.len()));
             index.insert(entity, rig.nodes.len());
             rig.nodes.push(Node { entity, parent, local: *local, at, turn });
         }
@@ -244,6 +291,8 @@ impl Rig {
         }
         rig.thigh = rig.at("UpperLeg_L").distance(rig.at("LowerLeg_L"));
         rig.shin = rig.at("LowerLeg_L").distance(rig.at("Ankle_L"));
+        rig.upper_arm = rig.at("Shoulder_L").distance(rig.at("Elbow_L"));
+        rig.forearm = rig.at("Elbow_L").distance(rig.at("Hand_L"));
         Ok(rig)
     }
 
@@ -281,7 +330,7 @@ impl Rig {
         let (up, lying) = (self.upright(moving, ground), self.prone(moving));
         let share = down * down * (3.0 - 2.0 * down);
         let turns = up.turns.iter().zip(&lying.turns).map(|(&(bone, a), &(_, b))| (bone, a.slerp(b, share))).collect();
-        Pose { turns, hips: up.hips.lerp(lying.hips, share) }
+        Pose { turns, hips: up.hips.lerp(lying.hips, share), held: up.held }
     }
 
     fn upright(&self, moving: &Moving, ground: &dyn Fn(Vec3) -> f32) -> Pose {
@@ -300,7 +349,9 @@ impl Rig {
             let rest = self.at(if side > 0.0 { "Ankle_L" } else { "Ankle_R" });
             let standing = FORWARD * gait.stagger * side * (1.0 - amount);
             let reach = step.along + gait.ahead * amount;
-            let mut ankle = Vec3::new(rest.x * 0.8, 0.0, 0.0) + travel * stride * reach + standing;
+            // Going sideways the feet step apart and together, never across each other.
+            let apart = LEFT * side * 0.2 * travel.x.abs() * stride;
+            let mut ankle = Vec3::new(rest.x * 0.8, 0.0, 0.0) + travel * stride * reach + standing + apart;
             let under = ground(ankle);
             ankle.y = rest.y + under + gait.lift * amount * step.height;
             (name, ankle, under, step.toe * (gait.lift * amount * 3.0).min(1.0))
@@ -322,7 +373,16 @@ impl Rig {
             * tip(pushed, (push * 0.012).min(0.16))
             * tip(FORWARD, gait.lean_still * (1.0 - amount) + 0.012 * breath);
         let pelvis = Quat::from_rotation_y(-gait.twist * amount * turn.cos()) * Quat::IDENTITY.slerp(lean, 0.35);
-        let trunk = Quat::from_rotation_y(gait.twist * 1.2 * amount * turn.cos()) * lean;
+        // The rifle comes up only on a body that is upright; behind it the trunk follows the eyes a little.
+        let aim = moving.aim * (1.0 - (gait.down * 4.0).min(1.0));
+        let aim = aim * aim * (3.0 - 2.0 * aim);
+        let trunk = Quat::from_rotation_x(moving.look * 0.4 * aim)
+            * Quat::from_rotation_y(gait.twist * 1.2 * amount * turn.cos())
+            * lean;
+        let spine = hips + pelvis * (self.at("Spine_01") - self.at("Hips"));
+        // Carried by the trunk: where a point of the upper body at rest is now.
+        let carried = |rest: Vec3| spine + trunk * (rest - self.at("Spine_01"));
+        let rifle = self.rifle.map(|node| self.shouldered(node, moving.look, &carried));
 
         let mut turns = vec![
             self.turned("Hips", pelvis),
@@ -349,13 +409,46 @@ impl Rig {
             let hang = trunk * (-UP + LEFT * side * flare).normalize();
             let front = trunk * FORWARD;
             let [shoulder, forearm, hand] = arm_bones(name);
-            turns.push(self.aim(shoulder, forearm, hang * swing.cos() + front * swing.sin()));
+            let mut upper = hang * swing.cos() + front * swing.sin();
             // Arms carried in front come together, as round a weapon held low.
             let inward = 0.2 + 1.2 * gait.reach;
-            let fore = hang * (swing + elbow).cos() + front * (swing + elbow).sin() - trunk * LEFT * side * inward;
+            let mut fore = hang * (swing + elbow).cos() + front * (swing + elbow).sin() - trunk * LEFT * side * inward;
+            if let Some(rifle) = &rifle
+                && aim > 0.0
+            {
+                // Each hand goes to its place on the rifle, the elbow down and out.
+                let joint = carried(self.at(shoulder));
+                let grip = if side > 0.0 { rifle.fore_grip } else { rifle.grip };
+                let (elbow, hand) = knee(joint, grip, self.upper_arm, self.forearm, -UP + LEFT * side * 0.6);
+                upper = upper.normalize().lerp((elbow - joint).normalize(), aim);
+                fore = fore.normalize().lerp((hand - elbow).normalize(), aim);
+            }
+            turns.push(self.aim(shoulder, forearm, upper));
             turns.push(self.aim(forearm, hand, fore));
         }
-        Pose { turns, hips }
+        let held = rifle.filter(|_| aim > 0.0).map(|rifle| {
+            let node = &self.nodes[rifle.node];
+            let slung = (carried(node.at), trunk * node.turn);
+            (slung.0.lerp(rifle.at, aim), slung.1.slerp(rifle.turn, aim))
+        });
+        Pose { turns, hips, held }
+    }
+
+    /// The rifle at the right shoulder, pointed where the head looks: where it is, how it is turned, and where
+    /// the hands hold it.
+    fn shouldered(&self, node: usize, look: f32, carried: &dyn Fn(Vec3) -> Vec3) -> Shouldered {
+        let pitch = Quat::from_rotation_x(look);
+        let (sight, top) = (pitch * FORWARD, pitch * UP);
+        // The butt sits in the shoulder's pocket; the rifle's middle is half its length ahead.
+        let butt = carried(self.at("Shoulder_R") + LEFT * 0.05 + FORWARD * 0.05 + UP * 0.05);
+        let at = butt + sight * RIFLE_HALF;
+        Shouldered {
+            node,
+            at,
+            turn: rifle_turn(sight, top) * self.nodes[node].turn,
+            grip: at - sight * 0.14 - top * 0.1,
+            fore_grip: at + sight * 0.2 - top * 0.06,
+        }
     }
 
     /// Lying face down on the elbows; a crawl draws a knee up beside the body as the other arm reaches, and
@@ -393,21 +486,26 @@ impl Rig {
             arms.push(self.aim(forearm, hand, FORWARD * 0.9 - out * 0.45 - UP * 0.05));
         }
         turns.extend(arms);
-        Pose { turns, hips: Vec3::new(0.03 * amount * turn.sin(), 0.17 + 0.006 * (turn * 2.0).sin() * amount, 0.0) }
+        let hips = Vec3::new(0.03 * amount * turn.sin(), 0.17 + 0.006 * (turn * 2.0).sin() * amount, 0.0);
+        Pose { turns, hips, held: None }
     }
 
-    /// Put a pose on the skeleton: each posed bone's rotation in its parent's space, the hips' place too.
+    /// Put a pose on the skeleton: each posed bone's rotation in its parent's space, the hips' place and the
+    /// rifle's too; what the pose leaves alone goes back to rest.
     pub fn apply<F: QueryFilter>(&self, pose: &Pose, transforms: &mut Query<&mut Transform, F>) {
         let hips = self.node("Hips");
         let mut posed: Vec<(Vec3, Quat)> = Vec::with_capacity(self.nodes.len());
         for (index, node) in self.nodes.iter().enumerate() {
             let (parent_at, parent_turn) = node.parent.map_or((Vec3::ZERO, Quat::IDENTITY), |parent| posed[parent]);
-            let turn = pose.turns.iter().find(|(bone, _)| *bone == index).map(|&(_, turn)| turn);
+            let held = pose.held.filter(|_| self.rifle == Some(index));
+            let turn = held
+                .map(|(_, turn)| turn)
+                .or_else(|| pose.turns.iter().find(|(bone, _)| *bone == index).map(|&(_, turn)| turn));
+            let at = held.map(|(at, _)| at).or_else(|| (index == hips).then_some(pose.hips));
             let local_turn = turn.map_or(node.local.rotation, |turn| parent_turn.inverse() * turn);
-            let local_at =
-                if index == hips { parent_turn.inverse() * (pose.hips - parent_at) } else { node.local.translation };
+            let local_at = at.map_or(node.local.translation, |at| parent_turn.inverse() * (at - parent_at));
             posed.push((parent_at + parent_turn * local_at, parent_turn * local_turn));
-            if (turn.is_some() || index == hips)
+            if self.posed[index]
                 && let Ok(mut transform) = transforms.get_mut(node.entity)
             {
                 transform.rotation = local_turn;
@@ -417,12 +515,30 @@ impl Rig {
     }
 }
 
+/// The rifle at the shoulder.
+struct Shouldered {
+    node: usize,
+    at: Vec3,
+    turn: Quat,
+    /// Where the right hand holds it, and the left.
+    grip: Vec3,
+    fore_grip: Vec3,
+}
+
 fn leg_bones(side: &str) -> [&'static str; 3] {
     if side == "L" { ["UpperLeg_L", "LowerLeg_L", "Ankle_L"] } else { ["UpperLeg_R", "LowerLeg_R", "Ankle_R"] }
 }
 
 fn arm_bones(side: &str) -> [&'static str; 3] {
     if side == "L" { ["Shoulder_L", "Elbow_L", "Hand_L"] } else { ["Shoulder_R", "Elbow_R", "Hand_R"] }
+}
+
+/// The rotation that takes the rifle from how it hangs on the back at rest to pointing along `sight` with `top`
+/// up for it.
+fn rifle_turn(sight: Vec3, top: Vec3) -> Quat {
+    let slung = Mat3::from_cols(RIFLE_MUZZLE, RIFLE_TOP, RIFLE_MUZZLE.cross(RIFLE_TOP));
+    let aimed = Mat3::from_cols(sight, top, sight.cross(top));
+    Quat::from_mat3(&(aimed * slung.transpose()))
 }
 
 /// The rotation that tips what stands up toward a level direction by an angle.
@@ -497,6 +613,17 @@ mod tests {
         // Out of reach, the leg is straight toward where it was asked.
         let (_, short) = super::knee(hip, hip - UP * 2.0, 0.4, 0.4, FORWARD);
         assert!((short.distance(hip) - 0.8).abs() < 2e-3);
+    }
+
+    #[test]
+    fn a_shouldered_rifle_points_along_the_sight_with_its_top_up() {
+        let down = Quat::from_rotation_x(0.3);
+        for (sight, top) in [(FORWARD, UP), (down * FORWARD, down * UP)] {
+            let turn = rifle_turn(sight, top);
+            assert!((turn * RIFLE_MUZZLE - sight).length() < 1e-4 && (turn * RIFLE_TOP - top).length() < 1e-4);
+        }
+        // Looking down by an angle points the sight below the level.
+        assert!((down * FORWARD).y < 0.0);
     }
 
     #[test]
