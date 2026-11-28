@@ -9,7 +9,7 @@ use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 
-use crate::ground::{self, Random};
+use quiet_world::{self as ground, Random};
 
 /// Tufts planted, within `REACH` metres of the origin; beyond it the ground's colour carries the grass.
 const TUFTS: u32 = 34_000;

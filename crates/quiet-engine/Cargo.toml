@@ -1,0 +1,21 @@
+[package]
+name = "quiet-engine"
+description = "The engine core: a bevy_ecs world advanced by a fixed tick from user commands, a level as a walker collides with it, and what games register."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+bevy_ecs.workspace = true
+glam.workspace = true
+parry3d.workspace = true
+postcard.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+# Names components in test failures (`unregistered`); tests only.
+bevy_ecs = { workspace = true, features = ["debug"] }
+
+[lints]
+workspace = true

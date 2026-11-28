@@ -10,6 +10,7 @@ mod grass;
 mod ground;
 mod look;
 mod motion;
+mod net;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -22,6 +23,10 @@ use bevy::render::view::window::screenshot::{Screenshot, ScreenshotCaptured, sav
 use bevy::time::TimeUpdateStrategy;
 use bevy::window::{CursorGrabMode, CursorOptions, PresentMode};
 use clap::Parser;
+use quiet_net::Link;
+use quiet_server::{Host, Serving};
+
+use crate::net::{Role, Session};
 
 /// The simulation's rate: 30 ticks a second, on the server and in every client's prediction (ADR 0003).
 const TICK_HZ: f64 = 30.0;
@@ -68,6 +73,23 @@ struct Args {
     /// With --move: see the soldier from this many degrees round it (90: from its right side).
     #[arg(long, value_name = "DEGREES", default_value_t = 0.0, requires = "walk", allow_hyphen_values = true)]
     orbit: f32,
+    /// Host the game for friends on this UDP port (28770 unless one is given); with --headless, a dedicated
+    /// server and no player of its own. Without --host or --join the game is hosted for this player alone.
+    #[arg(long, value_name = "PORT", num_args = 0..=1, default_missing_value = "28770", conflicts_with = "lineup")]
+    host: Option<u16>,
+    /// Join the game hosted at this address (port 28770 unless it names one).
+    #[arg(long, value_name = "ADDRESS", conflicts_with_all = ["host", "lineup", "headless"])]
+    join: Option<String>,
+    /// Wandering walkers a host adds, for company and for load.
+    #[arg(long, value_name = "COUNT", default_value_t = 0, conflicts_with = "join")]
+    dummies: usize,
+    /// This player's name on the server.
+    #[arg(long, default_value = "player")]
+    name: String,
+    /// Faults put on this program's own link to the server, to play as over a bad line:
+    /// "latency/jitter/loss/duplicates" (ms each way, ms, and two counts in a thousand).
+    #[arg(long, value_name = "LINK")]
+    link: Option<String>,
 }
 
 fn parse_move(text: &str) -> Result<Vec2, String> {
@@ -76,7 +98,7 @@ fn parse_move(text: &str) -> Result<Vec2, String> {
     Ok(Vec2::new(number(right)?, number(forward)?))
 }
 
-/// Simulation ticks run so far, and when an unattended run was half done: its second half is timed, past the
+/// Ticks (headless) or frames (a window) run so far, and when an unattended run was half done: its second half is timed, past the
 /// loading and compiling of its first frames.
 #[derive(Resource, Default)]
 struct Ticks(u32, Option<Instant>);
@@ -93,16 +115,35 @@ fn main() -> AppExit {
 
 fn app(args: Args) -> Result<App, String> {
     let mut app = App::new();
+    let unattended = args.frames.is_some();
+    app.insert_resource(Time::<Fixed>::from_hz(TICK_HZ)).init_resource::<Ticks>();
     if args.headless {
-        // Unattended, as fast as it goes; a server, one update a tick rather than a spinning core.
-        let wait = if args.frames.is_some() { Duration::ZERO } else { Duration::from_secs_f64(1.0 / TICK_HZ) };
+        // A run with nothing to wait for goes as fast as it can; a server, one update a tick.
+        let dedicated = args.host.is_some();
+        let wait = if unattended && !dedicated { Duration::ZERO } else { Duration::from_secs_f64(1.0 / TICK_HZ) };
         app.add_plugins((MinimalPlugins.set(ScheduleRunnerPlugin::run_loop(wait)), LogPlugin::default()));
+        if let Some(port) = args.host {
+            let failed = |e: std::io::Error| format!("cannot host on port {port}: {e}");
+            let serving = Serving::spawn(Host::new(("0.0.0.0", port)).map_err(failed)?).map_err(failed)?;
+            let dummies = args.dummies;
+            serving.change(move |host| {
+                quiet_server::dummies(&mut host.server.engine, dummies, 0, 1);
+            });
+            info!("serving on {}", serving.address());
+            app.insert_non_send(serving).add_systems(Update, report);
+        } else if unattended {
+            app.insert_resource(TimeUpdateStrategy::FixedTimesteps(1));
+        }
+        app.add_systems(FixedUpdate, count_tick);
+        if unattended {
+            app.add_systems(FixedUpdate, end_run.after(count_tick));
+        }
     } else {
         let clips = character::read_clips(Path::new(ASSETS))?;
         // An unattended run draws as fast as it can, so its frame time is the machine's, not the screen's.
-        let present_mode = if args.frames.is_some() { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync };
+        let present_mode = if unattended { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync };
         // A window someone sits at holds the cursor, so the mouse looks round; an unattended one leaves it be.
-        let cursor = if args.frames.is_some() {
+        let cursor = if unattended {
             CursorOptions::default()
         } else {
             CursorOptions { grab_mode: CursorGrabMode::Locked, visible: false, ..default() }
@@ -119,21 +160,44 @@ fn app(args: Args) -> Result<App, String> {
         let show = if args.lineup {
             character::Show::Lineup
         } else {
+            app.insert_non_send(session(&args)?);
             let orbit = args.orbit.to_radians();
             character::Show::Drive { input: args.walk, stance: args.stance, pace: args.pace, aim: args.aim, orbit }
         };
         character::plugin(&mut app, clips, show);
-    }
-    // An unattended run counts from when the character has loaded, so its pictures are of the same moment.
-    let loaded = not(resource_exists::<character::Loading>);
-    app.insert_resource(Time::<Fixed>::from_hz(TICK_HZ))
-        .init_resource::<Ticks>()
-        .add_systems(FixedUpdate, count_tick.run_if(loaded));
-    if args.frames.is_some() {
-        app.insert_resource(TimeUpdateStrategy::FixedTimesteps(1)).add_systems(FixedUpdate, end_run.after(count_tick));
+        // A window's run is counted in frames, from when there is something to picture: the lineup loaded, or
+        // this player's own soldier in the game. The server keeps real time, so the window does too.
+        let lineup = args.lineup;
+        let loaded = not(resource_exists::<character::Loading>);
+        let in_the_game = any_with_component::<character::Own>.or_else(move || lineup);
+        app.add_systems(Update, count_tick.run_if(loaded.and_then(in_the_game)));
+        if unattended {
+            app.add_systems(Update, end_run.after(count_tick));
+        }
     }
     app.insert_resource(args);
     Ok(app)
+}
+
+/// The game this window plays in: one it hosts for itself alone, one it hosts for friends, or one it joins.
+fn session(args: &Args) -> Result<Session, String> {
+    let role = match (&args.join, args.host) {
+        (Some(address), _) => Role::Join(address.clone()),
+        (None, Some(port)) => Role::Host(port),
+        (None, None) => Role::Alone,
+    };
+    let link = match &args.link {
+        Some(text) => text.parse::<Link>().map_err(|e| format!("--link {text}: {e}"))?,
+        None => Link::steady(0),
+    };
+    Session::open(&role, &args.name, args.dummies, link).map_err(|e| format!("cannot start as {role:?}: {e}"))
+}
+
+/// A dedicated server says who came and went.
+fn report(mut serving: NonSendMut<Serving>) {
+    for line in serving.said() {
+        info!("{line}");
+    }
 }
 
 fn count_tick(args: Res<Args>, mut ticks: ResMut<Ticks>) {

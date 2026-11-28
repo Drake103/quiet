@@ -26,7 +26,11 @@ NUMBER = r"\([^)]*?(?<!\w)(\d+)"
 
 # (where the code says it, the constant, [(the spec, how it states the current one)]). A file format or
 # the wire protocol gets a row here the day its constant is written, so its spec cannot fall behind.
-VERSIONS = []
+VERSIONS = [
+    ("crates/quiet-net/src/wire.rs", "PROTOCOL_VERSION", [
+        ("docs/specs/network.md", rf"`PROTOCOL_VERSION` {NUMBER}"),
+    ]),
+]
 
 # Names in backticks that look like ours but are another's (a crate's, a format's).
 NOT_OURS = set()

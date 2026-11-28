@@ -14,26 +14,27 @@ Quiet's code. Never copied: any project's importer or reader of another game's d
 
 | When | Quiet part | From | Paths in that project | LOC | How |
 |---|---|---|---|---|---|
-| P1.1 | Engine: tick, stages, commands, events, registry, replication, prediction, recordings | k23 | `crates/engine/src/{engine,tick,command,spectator,event,registry,replicate,replay}.rs` | 3,025 | copy+adapt: axes, glam, 30 Hz, the shooter's command fields |
-| P1.2 | Collision queries (parry3d BVH) | k23 | `crates/engine/src/collision.rs` | 1,385 | copy+adapt: a new constructor from Quiet's level |
-| P1.2 | Walker | k23 | `crates/engine/src/walker.rs` | part of 3,516 | copy+adapt; hlk's `walker.rs` numbers for feel |
-| P1.3 | Netcode: wire, sessions, snapshots, relevancy, prediction, interpolation, loopback | k23 | `crates/net/src`, `crates/net/tests/{loopback,sessions,capacity}.rs` | 3,303 + 2,962 tests | copy+adapt: game events out, 30 Hz constants |
-| P1.3 | UDP socket | berlin | `crates/net/src/udp.rs` | 72 | copy as-is |
-| P1.3 | Fault link (latency, jitter, loss, duplication from a seed) | berlin | `crates/net/src/fault.rs`, `crates/sim/src/random.rs` | 333 | copy as-is |
-| P1.3 | Socket thread stamping arrivals | berlin | `crates/net/src/client.rs` (`Connection`, `carry`) | ~125 | copy+adapt |
-| P1.3 | Build hash (other builds refused) | berlin | `crates/sim/build.rs` | 49 | copy as-is |
-| P1.4 | Host and dedicated serving loop | k23 | `crates/server/src` | 775 | copy+adapt: `Host`, `Serving` |
+| P1.1 **done** | Engine: tick, stages, commands, events, registry, replication, prediction, recordings | k23 | `crates/engine/src/{engine,tick,command,spectator,event,registry,replicate,replay,math}.rs`, `crates/cache/src/fnv.rs` | 3,025 | copied 2026-11-17 into `crates/quiet-engine` (2,155 lines): axes, one glam, 30 Hz, the shooter's command fields and events out ([ADR 0014](../adr/0014-the-engine-is-k23s-core-turned-to-bevys-axes-at-30-hz.md)) |
+| P1.2 **done** | Collision queries (parry3d BVH) | k23 | `crates/engine/src/collision.rs` | 1,385 | copied 2026-11-17 (320 lines): the ray cast and the capsule sweep over one mesh baked from Quiet's `Level`; placed shapes, doors and hit boxes left for P2.4 and P2.5 |
+| P1.2 **done** | Walker | k23 | `crates/engine/src/walker.rs` | part of 3,516 | copied 2026-11-17 (1,133 lines with its tests): standing and crouched, walk, run, sprint, jump; the design's stand-in numbers, hlk's not applied |
+| P1.3 **done** | Netcode: wire, sessions, snapshots, relevancy, prediction, interpolation, loopback | k23 | `crates/net/src/{wire,state,server,client,loopback}.rs`, `crates/net/tests/{loopback,sessions,capacity}.rs` | 3,303 + 2,962 tests | copied 2026-11-17 into `crates/quiet-net` (2,349 lines with `told.rs`, and 1,364 of tests): the engine's one event, 30 Hz, every list bounded; `shots.rs`, `history.rs`, `demo.rs` and the tests of them left out ([ADR 0015](../adr/0015-the-network-is-k23s-sessions-with-berlins-socket-and-faults.md)) |
+| P1.3 **done** | UDP socket | berlin | `crates/net/src/udp.rs` | 72 | copied 2026-11-17 as it is (`udp.rs`, 66 lines) |
+| P1.3 **done** | Fault link (latency, jitter, loss, duplication from a seed) | berlin | `crates/net/src/fault.rs`, `crates/sim/src/random.rs` | 333 | copied 2026-11-17 as they are (`fault.rs`, `random.rs`, 285 lines); the loopback draws from the same generator |
+| P1.3 **done** | Socket thread stamping arrivals | berlin | `crates/net/src/client.rs` (`Connection`, `carry`) | ~125 | copied 2026-11-17 (`connection.rs`, 118 lines); the sessions do not read the stamps yet |
+| P1.3 **done** | Build hash (other builds refused) | berlin | `crates/sim/build.rs` | 49 | copied 2026-11-17 (`build.rs`, 49 lines): hashes the net's and the engine's sources |
+| P1.4 **done** | Host and serving thread | k23 | `crates/server/src/lib.rs`, `crates/server/tests/host.rs` | 381 + 243 tests | copied 2026-11-17 into `crates/quiet-server` (`host.rs`, `serving.rs`, 334 lines; `tests/host.rs`, 186): the valley for a raid, a walker at a seat's spawn point for a match's placing, berlin's socket; the match, the demo, the host's own player, the dedicated server's `main.rs` and `args.rs` (517 lines) left out ([ADR 0016](../adr/0016-one-valley-for-both-ends-hosted-by-k23s-host.md)) |
 | P1.4 | The client's mirror of the sim world | k23 | `crates/viewer/src/link.rs` | — | copy+adapt into Bevy entities |
-| P1.4 | Commands and the action map | hlk | `crates/hlk-engine/src/usercmd.rs`, `crates/hlk/src/actions.rs` | ~300 | copy+adapt |
-| P1.4 | Folders named in one file (`paths.toml`) | berlin | `crates/cache/src/paths.rs` | 138 | copy as-is |
-| P1.5 | Network test harness (fake network, freezes, clock drift, child processes) | berlin | `crates/net/tests/harness/mod.rs`, `crates/net/tests/programs/mod.rs` | 548 | copy+adapt |
+| — | Commands and the action map | hlk | `crates/hlk-engine/src/usercmd.rs`, `crates/hlk/src/actions.rs` | ~300 | not copied: the command's shape is the engine's (ADR 0017) |
+| P1.4 | Folders named in one file (`paths.toml`) | berlin | `crates/cache/src/paths.rs` | 138 | copy as-is, when the server has a folder to name: it reads no file yet |
+| P1.5 **done without it** | Network test harness (fake network, freezes, clock drift, child processes) | berlin | `crates/net/tests/harness/mod.rs`, `crates/net/tests/programs/mod.rs` | 548 | not copied: the soak's bots are in its own process, each on a `Connection`'s thread through a `Link` ([server](../specs/server.md#the-soak)); copy it if a soak of separate processes, a frozen client or a drifting clock is wanted |
 | P1.6 | Unattended runs and scripted input | hlk | `crates/hlk-engine/src/unattended.rs`, `hlk-fps` `input::ScriptStep` | ~280 | copy as-is |
 | P1.6 | Golden runs | hlk | `crates/hlk-tools/src/bin/hlk-golden.rs`, `lib.rs` | part of 812 | copy+adapt |
 | P1.6 | Script commands | blocks | `crates/blocks/src/{script,unattended}.rs` | 1,740 | copy+adapt the parser and the commands that apply |
 | P1.6 | Console (`+` statements, `exec`, `wait`) | hlk | `crates/hlk-engine/src/{console,console_ui,actions,printf}.rs` | 1,444 | copy+adapt |
 | P2.1 | Vault and climb | k23 | `crates/engine/src/walker/vault.rs` | — | copy+adapt |
 | P2.3 | Foot placement, two-bone reach | blocks | `crates/blocks/src/legs.rs` (`reach`, `Gait`) | 743 | copy+adapt |
-| P2.4 | Shots, lag compensation, hit history | k23 | `crates/engine/src/{bullet,past}.rs`, `crates/net/tests/shooting.rs` | part of 2,143 | copy+adapt: darts |
+| P2.1 | A client's own steps heard as it predicts them | k23 | `crates/net/src/shots.rs` (`tread`, `match_trodden`) | part of 360 | copy+adapt onto `told.rs` |
+| P2.4 | Shots, lag compensation, hit history | k23 | `crates/engine/src/{bullet,past}.rs`, `crates/net/src/shots.rs`, `crates/net/tests/shooting.rs` | part of 2,143 + 360 | copy+adapt: darts |
 | P2.4 | Hit volumes per stance | hlk | `crates/hlk-combat/src/{lagcomp,event}.rs` | 217 | design reference |
 | P2.5 | Doors | k23 | `crates/engine/src/door.rs` | part of 2,143 | copy+adapt |
 | P2.5 | Props made by script, with collision | blocks | `tools/blender/{ktx2,solids}.py`; `{props,textures,sets,library}.py` | ~2,100 | copy; adapt to metres |
@@ -77,6 +78,7 @@ Quiet's code. Never copied: any project's importer or reader of another game's d
 | berlin's grid pathfinding for the valley | berlin | ~112 MB a search at 1 m over 4 km (projection) |
 | blocks' chunked ground | blocks | A voxel grid at toy scale, no levels of detail |
 | k23's renderer, mixer, cache formats | k23 | Bevy draws and plays; the cache is shaped by another game's data |
+| Demos and a killcam's history | k23 | `crates/net/src/{demo,history}.rs`: no replay is planned; copy them if one is |
 | Saves | hlk | A round is not saved |
 | Every importer | all | ADR 0002 |
 

@@ -34,7 +34,7 @@ cargo build                                    # the first build compiles Bevy: 
 cargo run                                      # a window on the test ground
 cargo run -- --headless --frames 90            # no window, 90 ticks as fast as they go, then exit
 cargo run -- --frames 60 --screenshot /home2/quiet-research/shots/x.png   # the 60th tick's frame, then exit
-cargo test && cargo clippy --all-targets && cargo fmt --all
+cargo test --workspace && cargo clippy --workspace --all-targets && cargo fmt --all
 python -I tools/docs/check.py                  # the docs against the code; prints nothing when they agree
 ```
 

@@ -1,0 +1,18 @@
+[package]
+name = "quiet-net"
+description = "The netcode over the engine: snapshots, commands, a server and a predicting client as state machines, a simulated network, and the UDP socket, its thread and its faults."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[dependencies]
+bevy_ecs.workspace = true
+glam.workspace = true
+# Packets are postcard, as the engine's replicas and recordings are.
+postcard.workspace = true
+quiet-engine.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

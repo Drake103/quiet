@@ -16,14 +16,20 @@ use bevy::world_serialization::{WorldAsset, WorldAssetRoot, WorldInstanceReady};
 use clap::ValueEnum;
 use serde::Deserialize;
 
+use bevy::platform::collections::HashMap;
+use quiet_engine::{Buttons, UserCommand, View as Looking};
+
 use crate::motion::{Gait, Moving, Rig};
+use crate::net::Session;
 
 /// The glTF, and beside it the table of its clips, under the asset folder.
 const MODEL: &str = "characters/soldier.glb";
 const CLIPS: &str = "characters/soldier.ron";
 
-/// Below this ground speed (m/s) the soldier stands and its stride holds.
+/// Below this ground speed (m/s) the soldier stands and its stride holds; above the other it turns to face the
+/// way it goes (a soldier read off a jittering place does not spin).
 const STILL: f32 = 0.05;
+const TURNS_ABOVE: f32 = 0.3;
 /// Radians a pixel of mouse movement turns the view by while the right button is held.
 const LOOK_PER_PIXEL: f32 = 0.003;
 /// How fast the body's speed, its gait and the camera follow what is asked of them, a second.
@@ -128,6 +134,23 @@ impl Soldier {
     }
 }
 
+/// The soldier this program plays: the camera follows it and the keys are its.
+#[derive(Component)]
+pub struct Own;
+
+/// The command button that says a walker aims: the first the engine leaves to its games.
+const AIM: Buttons = Buttons::GAME;
+
+/// What the player asks of their soldier this frame: the command sent to the server, and how the soldier holds
+/// itself, which the server is told only as buttons.
+#[derive(Resource, Default)]
+pub struct Intent {
+    pub command: UserCommand,
+    stance: Stance,
+    pace: Pace,
+    aiming: bool,
+}
+
 /// The dot at the middle of the screen while aiming.
 #[derive(Component)]
 struct Crosshair;
@@ -147,7 +170,11 @@ pub fn plugin(app: &mut App, clips: Vec<Clip>, show: Show) {
             commands.insert_resource(Loading { gltf: server.load(MODEL), clips: clips.clone() });
         })
         .add_systems(Update, ready.run_if(resource_exists::<Loading>))
-        .add_systems(Update, (look, steer, pose, follow).chain().run_if(resource_exists::<Character>));
+        .init_resource::<Intent>();
+    if matches!(show, Show::Drive { .. }) {
+        let playing = (look, intend, exchange, carry, pose, follow).chain();
+        app.add_systems(Update, playing.run_if(resource_exists::<Character>));
+    }
 }
 
 /// The clips' table under the asset folder: ours and tiny, read before the app runs so a missing or bad one
@@ -180,9 +207,8 @@ fn ready(
     let character = Character { scene, graph: graphs.add(graph), nodes };
     match *show {
         Show::Drive { stance, pace, .. } => {
-            // South of the outpost, looking north at it.
-            let at = Transform::from_xyz(0.0, 0.0, 14.0);
-            spawn_soldier(&mut commands, &character, at, Soldier::new(stance, pace, None));
+            // The soldiers are the server's walkers, spawned as it shows them (`carry`).
+            let _ = (stance, pace);
             commands.spawn(crate::look::camera());
             // A dot where the rifle points, shown while aiming.
             commands.spawn((
@@ -223,7 +249,7 @@ fn ready(
 /// Soldiers a row of the lineup.
 const PER_ROW: usize = 6;
 
-fn spawn_soldier(commands: &mut Commands, character: &Character, at: Transform, soldier: Soldier) {
+fn spawn_soldier(commands: &mut Commands, character: &Character, at: Transform, soldier: Soldier) -> Entity {
     let clip = soldier.clip;
     let soldier = commands.spawn((at, Visibility::default(), soldier)).id();
     // The glTF faces +Z; a soldier's forward is -Z.
@@ -260,6 +286,7 @@ fn spawn_soldier(commands: &mut Commands, character: &Character, at: Transform, 
             },
         ),
     };
+    soldier
 }
 
 /// The mouse turns the view while the window holds the cursor: a click takes it, Escape lets it go.
@@ -283,44 +310,131 @@ fn look(
     }
 }
 
-/// The driven soldier, by the keys or `--move`: WASD moves it the way the view looks, C crouches and Z lies down
-/// (each again stands), Shift sprints and Alt walks while held. Its body turns to face the way it goes. With the
-/// right mouse button held it aims: the body faces where the view looks and steps any way without turning. Its
-/// speed, its facing and its gait ease toward what is asked.
-fn steer(
-    time: Res<Time>,
+/// What the player asks this frame, from the keys and the mouse or `--move`: WASD moves the soldier the way the
+/// view looks, C crouches and Z lies down (each again stands), Shift sprints and Alt walks while held, the right
+/// mouse button aims. The server is sent the view, the movement and the buttons.
+fn intend(
     keys: Res<ButtonInput<KeyCode>>,
     buttons: Res<ButtonInput<MouseButton>>,
     show: Res<Show>,
     view: Res<View>,
-    mut soldiers: Query<(&mut Transform, &mut Soldier)>,
+    mut intent: ResMut<Intent>,
 ) {
-    let Show::Drive { input: fixed, aim: fixed_aim, .. } = *show else { return };
-    let input = fixed.unwrap_or_else(|| {
+    let Show::Drive { input: fixed, stance, pace, aim, .. } = *show else { return };
+    let movement = fixed.unwrap_or_else(|| {
         let axis = |plus, minus| f32::from(u8::from(keys.pressed(plus))) - f32::from(u8::from(keys.pressed(minus)));
         Vec2::new(axis(KeyCode::KeyD, KeyCode::KeyA), axis(KeyCode::KeyW, KeyCode::KeyS))
     });
-    // The keys' forward is the view's: -Z turned by the view's yaw.
-    let asked_way = Quat::from_rotation_y(view.yaw) * Vec3::new(input.x, 0.0, -input.y).clamp_length_max(1.0);
-    let (seconds, share) = (time.delta_secs(), eased(time.delta_secs()));
-    for (mut transform, mut soldier) in &mut soldiers {
-        if fixed.is_none() {
-            for (key, stance) in [(KeyCode::KeyC, Stance::Crouch), (KeyCode::KeyZ, Stance::Prone)] {
-                if keys.just_pressed(key) {
-                    soldier.stance = if soldier.stance == stance { Stance::Stand } else { stance };
-                }
+    if fixed.is_some() {
+        (intent.stance, intent.pace, intent.aiming) = (stance, pace, aim);
+    } else {
+        for (key, stance) in [(KeyCode::KeyC, Stance::Crouch), (KeyCode::KeyZ, Stance::Prone)] {
+            if keys.just_pressed(key) {
+                intent.stance = if intent.stance == stance { Stance::Stand } else { stance };
             }
-            soldier.pace = if keys.pressed(KeyCode::ShiftLeft) {
-                Pace::Sprint
-            } else if keys.pressed(KeyCode::AltLeft) {
-                Pace::Walk
-            } else {
-                Pace::Run
-            };
         }
-        // A body lying down does not aim.
-        let aiming = soldier.stance != Stance::Prone
-            && if fixed.is_some() { fixed_aim } else { buttons.pressed(MouseButton::Right) };
+        intent.pace = if keys.pressed(KeyCode::ShiftLeft) {
+            Pace::Sprint
+        } else if keys.pressed(KeyCode::AltLeft) {
+            Pace::Walk
+        } else {
+            Pace::Run
+        };
+        intent.aiming = buttons.pressed(MouseButton::Right);
+    }
+    // A body lying down does not aim.
+    intent.aiming &= intent.stance != Stance::Prone;
+    intent.command = UserCommand {
+        view: Looking { yaw: view.yaw, pitch: view.pitch },
+        movement: movement.clamp_length_max(1.0),
+        buttons: held(intent.stance, intent.pace, intent.aiming),
+        seen: None,
+    };
+}
+
+/// The buttons that ask the server's walker for a stance, a pace and an aim. The walker knows standing and
+/// crouching and three paces: aiming goes at its walk, and lying down is its crouch at a walk, drawn lying
+/// (shortcut: until the walker lies down itself, roadmap P2.1).
+fn held(stance: Stance, pace: Pace, aiming: bool) -> Buttons {
+    let mut held = Buttons::default();
+    if stance != Stance::Stand {
+        held = held.with(Buttons::CROUCH);
+    }
+    if aiming || stance == Stance::Prone || pace == Pace::Walk {
+        held = held.with(Buttons::WALK);
+    } else if pace == Pace::Sprint && stance == Stance::Stand {
+        held = held.with(Buttons::SPRINT);
+    }
+    if aiming {
+        held = held.with(AIM);
+    }
+    held
+}
+
+/// The game goes on a frame: the server's packets in, this frame's command out. A game that cannot go on ends
+/// the program, saying why.
+fn exchange(intent: Res<Intent>, mut session: NonSendMut<Session>, mut exit: MessageWriter<AppExit>) {
+    if let Err(why) = session.advance(intent.command) {
+        error!("{why}");
+        exit.write(AppExit::error());
+    }
+    for line in session.said() {
+        info!("{line}");
+    }
+}
+
+/// Every walker the server shows becomes a soldier, and every soldier is carried to where its walker is: its
+/// place, its velocity, its facing and its gait, eased. This program's own soldier holds itself as the player
+/// asks; of the others only places are known, so each stands, and its pace is read off its speed.
+fn carry(
+    time: Res<Time>,
+    session: NonSend<Session>,
+    intent: Res<Intent>,
+    character: Res<Character>,
+    mut commands: Commands,
+    mut shown: Local<HashMap<Entity, Entity>>,
+    mut soldiers: Query<(&mut Transform, &mut Soldier)>,
+) {
+    let (seconds, share) = (time.delta_secs(), eased(time.delta_secs()));
+    let seen = session.seen();
+    shown.retain(|walker, soldier| {
+        let still_seen = seen.iter().any(|seen| seen.key == *walker);
+        if !still_seen {
+            commands.entity(*soldier).despawn();
+        }
+        still_seen
+    });
+    for walker in &seen {
+        let Some(&entity) = shown.get(&walker.key) else {
+            let at = Transform::from_translation(walker.at);
+            let soldier = spawn_soldier(&mut commands, &character, at, Soldier::new(Stance::Stand, Pace::Run, None));
+            if walker.own {
+                commands.entity(soldier).insert(Own);
+            }
+            shown.insert(walker.key, soldier);
+            continue;
+        };
+        let Ok((mut transform, mut soldier)) = soldiers.get_mut(entity) else { continue };
+        let before = soldier.velocity;
+        let aiming = match walker.moving {
+            Some((velocity, crouched)) => {
+                // Lying down is the player's word; the server knows it as a crouch.
+                soldier.stance = if crouched && intent.stance == Stance::Prone { Stance::Prone } else { intent.stance };
+                soldier.pace = intent.pace;
+                soldier.velocity = Vec2::new(velocity.x, velocity.z);
+                intent.aiming
+            }
+            None => {
+                let moved = if seconds > 0.0 { (walker.at - transform.translation) / seconds } else { Vec3::ZERO };
+                soldier.velocity = before + (Vec2::new(moved.x, moved.z) - before) * share;
+                soldier.pace = pace_at(soldier.velocity.length());
+                false
+            }
+        };
+        if seconds > 0.0 {
+            let push = (soldier.velocity - before) / seconds;
+            soldier.push = soldier.push + (push - soldier.push) * share;
+        }
         soldier.aim += (f32::from(u8::from(aiming)) - soldier.aim) * share;
         let asked = match (aiming, soldier.stance) {
             (true, Stance::Crouch) => Gait::AIM_LOW,
@@ -328,25 +442,28 @@ fn steer(
             (false, stance) => gait(stance, soldier.pace),
         };
         soldier.gait = soldier.gait.toward(asked, share);
-        let wanted = Vec2::new(asked_way.x, asked_way.z) * asked.speed;
-        let before = soldier.velocity;
-        soldier.velocity = before + (wanted - before) * share;
-        if seconds > 0.0 {
-            let push = (soldier.velocity - before) / seconds;
-            soldier.push = soldier.push + (push - soldier.push) * share;
-        }
-        // Aiming, the body faces where the view looks; otherwise the way it is asked to go.
+        // Aiming, the body faces where the view looks; otherwise the way it goes.
         if aiming {
-            soldier.heading = turned(soldier.heading, view.yaw, (share * 2.0).min(1.0));
-        } else if wanted.length() > STILL {
-            soldier.heading = turned(soldier.heading, facing(wanted), share);
+            soldier.heading = turned(soldier.heading, walker.yaw, (share * 2.0).min(1.0));
+        } else if soldier.velocity.length() > TURNS_ABOVE {
+            soldier.heading = turned(soldier.heading, facing(soldier.velocity), share);
         }
         if soldier.velocity.length() > STILL {
             soldier.phase = (soldier.phase + seconds / soldier.gait.period).fract();
         }
-        transform.translation += Vec3::new(soldier.velocity.x, 0.0, soldier.velocity.y) * seconds;
-        transform.translation.y = crate::ground::height(transform.translation.x, transform.translation.z);
+        transform.translation = walker.at;
         transform.rotation = Quat::from_rotation_y(soldier.heading);
+    }
+}
+
+/// The pace a soldier seen only as places is taken to go at, by its speed.
+fn pace_at(speed: f32) -> Pace {
+    if speed > (Gait::RUN.speed + Gait::SPRINT.speed) / 2.0 {
+        Pace::Sprint
+    } else if speed < (Gait::WALK.speed + Gait::RUN.speed) / 2.0 {
+        Pace::Walk
+    } else {
+        Pace::Run
     }
 }
 
@@ -361,34 +478,35 @@ fn turned(heading: f32, to: f32, share: f32) -> f32 {
 }
 
 /// A ground vector of the world's in the space of a body facing `heading`: x to its left, y ahead.
-fn own(heading: f32, world: Vec2) -> Vec2 {
+fn own_way(heading: f32, world: Vec2) -> Vec2 {
     let (sin, cos) = heading.sin_cos();
     Vec2::new(world.dot(Vec2::new(-cos, sin)), world.dot(Vec2::new(-sin, -cos)))
 }
 
-/// The driven soldier's body, posed for how it moves this frame.
+/// Every soldier's body, posed for how it moves this frame. The player's own looks where the view does.
 fn pose(
     time: Res<Time>,
     view: Res<View>,
-    soldiers: Query<(&Transform, &Soldier, &Rig)>,
+    soldiers: Query<(&Transform, &Soldier, &Rig, Has<Own>)>,
     mut bones: Query<&mut Transform, Without<Soldier>>,
 ) {
-    for (at, soldier, rig) in &soldiers {
+    for (at, soldier, rig, own) in &soldiers {
+        // Along the sights the head and the rifle look exactly where the view does; otherwise the head follows
+        // it part of the way.
+        let look = (TILT - view.pitch) * 0.6 * (1.0 - soldier.aim) - view.pitch * soldier.aim;
         let moving = Moving {
             gait: soldier.gait,
             phase: soldier.phase,
-            velocity: own(soldier.heading, soldier.velocity),
-            push: own(soldier.heading, soldier.push),
-            // Along the sights the head and the rifle look exactly where the view does; otherwise the head
-            // follows it part of the way.
-            look: (TILT - view.pitch) * 0.6 * (1.0 - soldier.aim) - view.pitch * soldier.aim,
+            velocity: own_way(soldier.heading, soldier.velocity),
+            push: own_way(soldier.heading, soldier.push),
+            look: if own { look } else { 0.0 },
             aim: soldier.aim,
             seconds: time.elapsed_secs(),
         };
         // The model is turned half round under the soldier; a foot asks how the ground under it lies.
         let ground = |point: Vec3| {
             let world = at.translation + at.rotation * (Quat::from_rotation_y(PI) * point);
-            (crate::ground::height(world.x, world.z) - at.translation.y).clamp(-0.5, 0.5)
+            (quiet_world::height(world.x, world.z) - at.translation.y).clamp(-0.5, 0.5)
         };
         rig.apply(&rig.pose(&moving, &ground), &mut bones);
     }
@@ -403,7 +521,7 @@ fn follow(
     time: Res<Time>,
     view: Res<View>,
     show: Res<Show>,
-    soldiers: Query<(&Transform, &Soldier)>,
+    soldiers: Query<(&Transform, &Soldier), With<Own>>,
     mut cameras: Query<Lens, (With<Camera3d>, Without<Soldier>)>,
     mut crosshairs: Query<&mut Visibility, With<Crosshair>>,
 ) {
@@ -424,7 +542,7 @@ fn follow(
     for (mut camera, mut projection) in &mut cameras {
         camera.translation = pivot + look * behind;
         // Never under the ground it stands over.
-        let ground = crate::ground::height(camera.translation.x, camera.translation.z);
+        let ground = quiet_world::height(camera.translation.x, camera.translation.z);
         camera.translation.y = camera.translation.y.max(ground + 0.25);
         camera.look_at(pivot + look * Vec3::new(behind.x * soldier.aim, 0.0, -10.0), Vec3::Y);
         if let Projection::Perspective(lens) = &mut *projection {
@@ -456,11 +574,11 @@ mod tests {
     fn a_body_faces_the_way_it_goes_and_turns_the_short_way() {
         // North is -Z: facing it is heading 0, and a velocity north is straight ahead of such a body.
         assert!(facing(Vec2::new(0.0, -3.0)).abs() < 1e-6);
-        assert!((own(0.0, Vec2::new(0.0, -3.0)) - Vec2::new(0.0, 3.0)).length() < 1e-6);
+        assert!((own_way(0.0, Vec2::new(0.0, -3.0)) - Vec2::new(0.0, 3.0)).length() < 1e-6);
         // East is the right of a body facing north, and ahead of one that has turned to face it.
         let east = Vec2::new(2.0, 0.0);
-        assert!((own(0.0, east) - Vec2::new(-2.0, 0.0)).length() < 1e-6);
-        assert!((own(facing(east), east) - Vec2::new(0.0, 2.0)).length() < 1e-5);
+        assert!((own_way(0.0, east) - Vec2::new(-2.0, 0.0)).length() < 1e-6);
+        assert!((own_way(facing(east), east) - Vec2::new(0.0, 2.0)).length() < 1e-5);
         // From just short of a half turn one way to just short of it the other is a small turn through the back.
         assert!(turned(3.0, -3.0, 0.5).abs() > 3.0);
     }

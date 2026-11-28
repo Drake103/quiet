@@ -8,6 +8,10 @@ publish.workspace = true
 [dependencies]
 bevy.workspace = true
 clap.workspace = true
+quiet-engine.workspace = true
+quiet-net.workspace = true
+quiet-server.workspace = true
+quiet-world.workspace = true
 ron.workspace = true
 serde.workspace = true
 

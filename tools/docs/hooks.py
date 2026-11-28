@@ -24,7 +24,11 @@ import check  # noqa: E402
 ROOT = check.ROOT
 # Which spec a crate's changes most likely touch.
 SPEC_OF = {
-    "quiet": "architecture.md, characters.md (character.rs, motion.rs), look.md",
+    "quiet": "architecture.md, characters.md (character.rs, motion.rs), client.md (net.rs), look.md",
+    "quiet-engine": "engine.md",
+    "quiet-net": "network.md",
+    "quiet-server": "server.md",
+    "quiet-world": "look.md (the ground), server.md (the world both ends make)",
 }
 
 

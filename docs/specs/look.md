@@ -3,6 +3,9 @@
 _Drafted: 2026-11-17. How a frame is lit and finished, and the ground and props it shows, as they stand
 ([ADR 0008](../adr/0008-the-look-is-atmosphere-and-finish-first.md), [ADR 0010](../adr/0010-detail-is-generated-and-grass-leans-on-the-cpu.md))._
 
+_Updated: 2026-11-17. The ground's height, road, grass patches and noise moved to `crates/quiet-world`, which the
+server walks on too ([ADR 0016](../adr/0016-one-valley-for-both-ends-hosted-by-k23s-host.md)); what is drawn did not change._
+
 ## Light and air
 
 `crates/quiet/src/look.rs` spawns, once:
@@ -28,10 +31,16 @@ _Drafted: 2026-11-17. How a frame is lit and finished, and the ground and props 
 
 ## The ground
 
-`crates/quiet/src/ground.rs` builds one mesh 1,400 m a side on a 2 m grid from `height`: level within 46 m of
-the origin (the outpost's pad), rolling ±16 m beyond, rising from 240 m out to a rim of hills 100 m and more high,
-broken by crags where a ridged noise peaks. Each vertex is coloured by rule: sand, dry grass where `grassy`, bare
-rock where steep.
+The ground is a function of place, in `crates/quiet-world` (glam alone: no Bevy, no engine), so that the server
+that walks on it and the client that draws it compute the same numbers ([server](server.md#the-world-both-ends-make)):
+`quiet_world::height` is level within 46 m of the origin (the outpost's pad), rolling ±16 m beyond, rising from
+240 m out to a rim of hills 100 m and more high, broken by crags where a ridged noise peaks. `noise` is value noise
+on a lattice (`lattice_value`), `smooth` the easing everything is shaped with, `quiet_world::Random` the SplitMix64
+the scatter and the grass draw from.
+
+`crates/quiet/src/ground.rs` builds one mesh of it 1,400 m a side on the valley's grid (`CELL`, 2 m), each square
+cut as the server's level cuts it. Each vertex is coloured by rule: sand, dry grass where `grassy`, bare rock where
+steep. A walker can be in the middle 480 m of it (`PLAYABLE`).
 
 **The surface** ([ADR 0010](../adr/0010-detail-is-generated-and-grass-leans-on-the-cpu.md)): `grain` makes two tiling textures at startup, 512 pixels a side and
 repeating every 3 m: a colour map of fine sand with darker and paler specks, and a normal map of ripples and
@@ -90,8 +99,9 @@ motion blur, 4,096-pixel shadow maps; two runs, the machine lightly loaded): **1
 - No light bounced between surfaces (the sky's light is raised instead), no clouds, no time of day, no night.
 - Grass is entities turned on the CPU: it stands still past 42 m, stops at 150 m, and has no levels of detail
   (roadmap P4.3). Bushes and trees do not move.
-- The grain repeats every 3 m and is the same on sand, grass and rock. The ground has no collision and is one
-  mesh: the region's tiles are roadmap Phase 4.
+- The grain repeats every 3 m and is the same on sand, grass and rock. The ground is one function and one mesh:
+  the region's tiles are roadmap Phase 4. The server collides walkers with it ([server](server.md)); the soldier
+  the window drives still follows `height` itself, until the client is joined to a server (roadmap P1.4).
 - Clouds are Synty's meshes, still; no volumetric clouds, no cloud shadows.
 - Props have no collision: the soldier walks through them.
 - No per-pass GPU timings, no VRAM report; 1440p is unmeasured.
@@ -101,10 +111,14 @@ motion blur, 4,096-pixel shadow maps; two runs, the machine lightly loaded): **1
 ## Sources
 
 - `crates/quiet/src/look.rs`: `camera`, `SUNLIGHT`, `SKY_FILL`, `SHADOWS_TO`, `HAZE`
-- `crates/quiet/src/ground.rs`: `height`, `road`, `road_centre`, `grassy`, `grain`, `pebble`, `place_props`,
-  `OUTPOST`, `SCATTERED`, `CLOUDS`; tests `the_outposts_pad_is_level_and_the_hills_rise_round_it`,
-  `the_road_is_level_across_and_leaves_by_the_gate`, `the_grain_tiles_and_has_every_size`,
-  `the_scatter_is_the_same_every_run`
+- `crates/quiet-world/src/lib.rs`: `height`, `road`, `road_centre`, `grassy`, `noise`, `smooth`, `lattice_value`,
+  `Random`, `CELL`, `PLAYABLE`; tests `the_outposts_pad_is_level_and_the_hills_rise_round_it`,
+  `the_road_is_level_across_and_leaves_by_the_gate`, `the_scatter_is_the_same_every_run`,
+  `inside_the_playable_square_the_ground_rolls_and_no_rim_rises`
+- `crates/quiet/src/ground.rs`: `grain`, `pebble`, `place_props`, `OUTPOST`, `SCATTERED`, `CLOUDS`; test
+  `the_grain_tiles_and_has_every_size`
+- `/home2/quiet-research/shots/world-before.png`, `world-after.png` (2026-11-17): the same view before and after
+  the move, the same bytes
 - `crates/quiet/src/grass.rs`: `KINDS`, `SWAY_WITHIN`, `lean`; tests
   `a_tuft_has_its_blades_and_nothing_below_the_ground`, `the_wind_leans_grass_one_way_and_never_flat`
 - `tools/blender/props.py`

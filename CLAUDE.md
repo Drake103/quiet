@@ -47,6 +47,8 @@ export CARGO_TARGET_DIR=/home2/quiet-research/target   # /workplace is short of 
 cargo build                                    # first build compiles Bevy: ~4 minutes
 cargo run                                      # the soldier at the outpost: mouse looks, WASD, C crouch, Z prone,
 #   Shift sprint, Alt walk, right button aims and strafes, Escape frees the cursor
+cargo run -- --host                            # the same, hosting for friends on UDP 28770 (--dummies 12: company)
+cargo run -- --join 192.168.1.20               # join a friend's game; cargo run -- --headless --host: a dedicated server
 cargo run -- --headless --frames 90            # unattended, no window: logs `ran 90 ticks`, exits 0
 cargo run -- --frames 60 --screenshot /home2/quiet-research/shots/x.png   # look at it
 cargo run -- --lineup --frames 20 --screenshot /home2/quiet-research/shots/lineup.png   # every clip of the character
@@ -56,7 +58,11 @@ cargo run -- --move 0,1 --stance crouch --orbit 90 --frames 104 --screenshot /ho
 blender -b --factory-startup -P tools/blender/character.py -- --synty ~/workplace/synty \
     --clips /home2/quiet-research/sources/mixamo --out assets/characters   # remake the character (5 s)
 blender -b --factory-startup -P tools/blender/props.py -- --synty ~/workplace/synty --out assets/props   # the props
-cargo test && cargo clippy --all-targets && cargo fmt --all
+cargo test --workspace && cargo clippy --workspace --all-targets && cargo fmt --all   # every crate, not only the game
+cargo run --release -p quiet-server --bin quiet-soak -- --bots 16 --dummies 250 --seconds 600 --link 25/10/20/0
+#   the soak: a server, its dummies and 16 bots over UDP for ten minutes, each link a 50 ms round trip, up to 10 ms
+#   more each way, 2% lost (loss is per thousand); a line a measure, and exit 0 when nobody dropped, no client was
+#   sent over 36,000 B/s and the tick's p99 was within 10 ms
 python -I tools/docs/check.py                  # prints nothing when the docs agree with the code
 ```
 
@@ -65,6 +71,10 @@ python -I tools/docs/check.py                  # prints nothing when the docs ag
 | Path | Holds |
 |---|---|
 | `crates/quiet` | The game's program: for now the skeleton ([architecture](docs/specs/architecture.md)) and the reference character ([characters](docs/specs/characters.md)) on a lit ground with props ([the look](docs/specs/look.md)) |
+| `crates/quiet-world` | The valley's ground as a function of place (height, road, grass, noise), which the server walks on and the client draws ([the look](docs/specs/look.md#the-ground)); glam alone |
+| `crates/quiet-engine` | The simulation's engine, k23's core ported: a `bevy_ecs` world ticked 30 times a second from commands, the registry, replication, prediction, recordings, collision and the walker ([engine](docs/specs/engine.md)); the server runs on it, the game's program not yet |
+| `crates/quiet-net` | The netcode, k23's net ported with berlin's sockets: the wire, a server and a predicting client as state machines, snapshots to a 1,200 B datagram a tick, events, a seeded loopback, the UDP socket, its thread and its fault link ([network](docs/specs/network.md)); the server and its bots drive it, the game's program not yet |
+| `crates/quiet-server` | The valley hosted, k23's host ported: the world both ends make, a `Host` that lets up to 16 players in as walkers, `Serving` (the host on its own thread), dummies, a `Bot`, and the soak with its binary `quiet-soak` ([server](docs/specs/server.md)) |
 | `assets/` | What the game loads; `*.glb` through git-lfs, made by `tools/blender/` |
 | `tools/blender` | Headless Blender scripts: `character.py` makes the soldier ([make a character](docs/how-to/make-a-character.md)); `props.py` the outpost's props |
 | `tools/docs` | `check.py` (the docs against the code) and `hooks.py` (Claude Code's hooks), from berlin |
@@ -113,6 +123,16 @@ them in the same change.
 - [ADR 0012](docs/adr/0012-the-body-faces-the-way-it-goes.md): the body turns to face the way it goes
 - [ADR 0013](docs/adr/0013-the-mouse-looks-and-the-right-button-aims.md): the mouse looks without a button; the right button aims:
   the rifle shouldered, the body strafing
+- [ADR 0014](docs/adr/0014-the-engine-is-k23s-core-turned-to-bevys-axes-at-30-hz.md): the engine is k23's core, mirrored in z to
+  Bevy's axes, at 30 Hz, its game taken out; collision is one mesh from Quiet's own level (for the user to confirm)
+- [ADR 0015](docs/adr/0015-the-network-is-k23s-sessions-with-berlins-socket-and-faults.md): the network is k23's sessions at 30 Hz
+  with berlin's socket, socket thread, fault link and build hash; packets bounded as they are read; the near that do
+  not fit a snapshot take their turn with the rest (for the user to confirm)
+- [ADR 0016](docs/adr/0016-one-valley-for-both-ends-hosted-by-k23s-host.md): the ground is one crate both ends
+  compute; the server is k23's host and serving thread on it, with dummies, bots and a soak in one process; a
+  walker that stands still stays put to the bit, so it costs a snapshot nothing (for the user to confirm)
+- [ADR 0017](docs/adr/0017-the-window-plays-through-a-session-whatever-its-role.md): the window always plays through a
+  session: alone on its own host, hosting, or joined; a dedicated server is `--headless --host`
 
 ## ADR process
 
@@ -135,6 +155,6 @@ line (the only edit ever allowed). Once a decision has an ADR, specs state the o
 
 ## Sources
 
-- [`docs/adr/`](docs/adr): ADRs 0001–0013
+- [`docs/adr/`](docs/adr): ADRs 0001–0017
 - `~/workplace/berlin/CLAUDE.md`, `~/workplace/hlk/CLAUDE.md`, `~/workplace/k23/CLAUDE.md`,
   `~/workplace/blocks/CLAUDE.md`: the doc and ADR process, coding rules and session workflow this project copies

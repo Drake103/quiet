@@ -99,27 +99,38 @@ sequenceDiagram
 
 The netcode, proven with bots and measured before a game is built on it.
 
-- **P1.1 The engine.** k23's engine core — `Engine`, tick and stages, commands, events, the component registry,
+- **P1.1 The engine (done, 2026-11-17).** k23's engine core — `Engine`, tick and stages, commands, events, the component registry,
   replication by change ticks, prediction, input recordings — copied into `quiet-engine`, moved to `bevy_ecs`
-  0.20.1, turned to Bevy's right-handed Y-up axes and glam, retuned to 30 Hz, its tests passing.
-- **P1.2 Collision and the walker.** k23's parry3d collision world, built from a test level of ground and boxes;
+  0.20.1, turned to Bevy's right-handed Y-up axes and glam, retuned to 30 Hz, its tests passing
+  ([engine](../specs/engine.md), [ADR 0014](../adr/0014-the-engine-is-k23s-core-turned-to-bevys-axes-at-30-hz.md)).
+- **P1.2 Collision and the walker (done, 2026-11-17; hlk's numbers not applied).** k23's parry3d collision world, built from a test level of ground and boxes;
   k23's walker standing and crouching, hlk's numbers for feel; tests for sweeps, steps, slopes and ground in the new
   axes.
-- **P1.3 The network.** k23's net — wire, sessions, snapshots, relevancy, prediction, interpolation, loopback —
+- **P1.3 The network (done, 2026-11-17).** k23's net — wire, sessions, snapshots, relevancy, prediction, interpolation, loopback —
   copied into `quiet-net`; berlin's UDP socket, fault link and socket thread beside it; the handshake refusing other
-  builds; the tick-count constants retuned for 30 Hz (lag compensation 6 ticks, about k23's 200 ms).
-- **P1.4 Three roles, one binary.** k23's serving loop in `quiet-server`; `quiet --host`, `--join <address>`,
-  `--headless --host` (the dedicated server). The client mirrors its world into Bevy (k23's link) and draws capsules
-  on the test ground; keys and mouse become commands through an action map (hlk's).
-- **P1.5 Bots and the soak.** A bot client that walks seeded routes; 250 server-side dummies wandering to load
-  relevancy; k23's capacity test at 30 Hz; sixteen bot processes against one server over real UDP through berlin's
-  fault link.
+  builds; the tick-count constants retuned for 30 Hz; lag compensation left for P2.4
+  ([network](../specs/network.md), [ADR 0015](../adr/0015-the-network-is-k23s-sessions-with-berlins-socket-and-faults.md)).
+- **P1.4 Three roles, one binary (the server half done, 2026-11-17).** Done: the ground as `quiet-world`, one
+  function for both ends; k23's host and serving thread in `quiet-server`, on the valley, sixteen seats
+  ([server](../specs/server.md), [ADR 0016](../adr/0016-one-valley-for-both-ends-hosted-by-k23s-host.md)). To do:
+  `quiet --host`, `--join <address>`, `--headless --host` (the dedicated server); the client mirrors its world
+  into Bevy (k23's link) and draws capsules on the ground; keys and mouse become commands through an action map
+  (hlk's).
+- **P1.5 Bots and the soak (built and run, 2026-11-17; the tick's p99 not judged).** A bot client that walks seeded
+  routes; server-side dummies roaming about their posts to load relevancy; `quiet-soak`, sixteen bots in one
+  process against a served host over real UDP, each through berlin's fault link. Ten minutes, 250 dummies, a 50 ms
+  round trip with 2% lost: nobody dropped, 35,779 B/s down at most, the tick 7.1 ms on average and 18.7 ms at p99
+  on a machine busy with another project's builds ([its numbers](../specs/server.md#measured)). A walker standing
+  still was found to change place at every look for its ground, and no longer does.
 - **P1.6 The unattended harness.** hlk's scripted input and golden runs (a seed and a script give one hash of the
   server's world), blocks' script commands that apply (walk, look, wait, exit).
 - **Done test:** (1) sixteen bots and 250 dummies on one server over real UDP, 50 ms ± 10 ms, 2% loss, for ten
   minutes: nobody dropped, every client ≤ 36 KB/s down, server tick p99 ≤ 10 ms; (2) a window joined to that server
   draws the others moving smoothly and its own capsule with no visible correction on flat ground; (3) a golden run
   gives the same hash twice; (4) the numbers written into the network spec.
+  **As of 2026-11-17:** of (1), nobody dropped and 35,779 B/s at most are passed; the tick's p99 read 18.7 ms on a
+  busy machine and is to be measured on an idle one (`quiet-soak --link 25/10/20/0`: a link's loss is per
+  thousand, its latency each way). (4) is in [the server's spec](../specs/server.md#measured).
 
 ## Phase 2 — A body in the world
 
@@ -230,21 +241,27 @@ custom maps (berlin's file transfer). Each is planned when Phase 7 is done.
 
 ## Next up
 
-**P1.1, the engine.** For the session that starts it:
+**P1.6, the unattended harness, and Phase 1's done test on an idle machine.** P1.1 to P1.5 are built, and the
+window plays through the server in every role ([the client](../specs/client.md), [ADR 0017](../adr/0017-the-window-plays-through-a-session-whatever-its-role.md)).
 
-1. Read `~/workplace/k23/docs/specs/engine.md` and `net.md`, and `/home2/quiet-research/notes/harvest-k23.md`.
-2. List the engine core's files and their tests (`crates/engine/src/{engine,tick,command,spectator,event,registry,
-   replicate,replay}.rs` in k23), and what each imports from k23's map cache and game.
-3. Create `crates/quiet-engine`, copy them, and turn axes, glam and rate over, test by test, recording what changed
-   in an ADR and the engine's spec.
-4. Then P1.2: collision and the walker on a test level.
+1. Run `quiet-soak` (16 bots, 250 dummies, `25/10/20/0`, 600 s, release) with nothing else running, and judge the
+   tick's p99 against 10 ms ([the server](../specs/server.md)): the one part of Phase 1's done test not yet judged.
+2. P1.6: a seed and a script of commands give one hash of the server's world, twice (hlk's golden runs, blocks'
+   script commands), so a change that must not alter the simulation can prove it.
+3. Play it on two machines: `quiet --host` on one, `quiet --join <address>` on the other.
+4. Then Phase 2, in this order because friends are drawn standing until it is done: P2.3's replication of stance
+   and aim to others, P2.1's walker lying down, then P2.4.
 
 ## Risks, and when each is retired
 
 | Risk | Retired by |
 |---|---|
-| Sixteen players and 250 guards overrun the tick or the bandwidth | P1.5's soak (the netcode), P3.6 and P4.7 (guards and relevancy at scale) |
-| k23's code turns wrong in the port (left-handed axes, glam 0.34, 64 Hz) | P1.1–P1.3: its tests carried over and passing in the new axes |
+| Sixteen players and 250 guards overrun the tick or the bandwidth | The bandwidth: retired by P1.5's soak (35,779 B/s at most, 2026-11-17). The tick: 7.1 ms with all 250 moving and 2.6 ms with 200 standing, on a busy machine, its p99 past 10 ms in the first case; the soak again on an idle machine, then P3.6 and P4.7 (guards and relevancy at scale) |
+| A host whose machine is busy (a player's own, drawing the game) runs late ticks: another program's work doubled the tick's time ([server](../specs/server.md#measured)) | The client half of P1.4 says what a hosting window costs its own server; P3.6's budgets; a dedicated server for a full valley |
+| A player in a crowd is corrected: sixteen bots crossing each other were each put back every 5 s, by up to 0.86 m ([server](../specs/server.md#measured)) | The client half of P1.4 shows whether it is seen; P2.1 (smoothing a correction, or k23's `Crowded` where players come in) |
+| k23's code turns wrong in the port (left-handed axes, glam 0.34, 64 Hz) | P1.1–P1.3: its tests carried over and passing in the new axes (the engine's and the network's do, 2026-11-17) |
+| The 36 KB/s budget is full with about fifty walkers moving near and far: with 190 moving, others are shown 0.6 s old on average and 3.5 s at worst at a 50 ms round trip, 0.9 s and 9.7 s at 100 ms ([server](../specs/server.md#measured)). Standing walkers cost nothing since ADR 0016 | P4.7's relevancy; guards that mostly stand (P3.1) |
+| A command sees 267 ms back at a 100 ms round trip, past k23's 200 ms cap on lag compensation | P2.4 |
 | Guards' sight and hearing cost too much | P3.6's budgets, measured with 60 and then 250 guards |
 | The valley does not draw at 60 fps | P4.3 measured on the RTX 5060 Ti; the patch in P2.5 is the first look |
 | Not enough animation for takedowns, prone and carrying | [animations](animations.md) lists them; P2.3 fetches the gaits, P2.6 the paired clips, before Phase 3 needs them |
@@ -271,4 +288,4 @@ custom maps (berlin's file transfer). Each is planned when Phase 7 is done.
 - The user's request, 2026-11-17
 - `/home2/quiet-research/notes/harvest-k23.md`, `harvest-hlk.md`, `harvest-blocks.md`, `harvest-berlin.md`,
   `bevy-0.19-crates.md` (2026-11-17)
-- [ADR 0001](../adr/0001-rust-and-bevy-0-19-1-as-the-foundation.md) to [ADR 0013](../adr/0013-the-mouse-looks-and-the-right-button-aims.md)
+- [ADR 0001](../adr/0001-rust-and-bevy-0-19-1-as-the-foundation.md) to [ADR 0017](../adr/0017-the-window-plays-through-a-session-whatever-its-role.md)

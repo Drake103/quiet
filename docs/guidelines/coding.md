@@ -55,8 +55,9 @@ Everything a client sends, every file a player could edit, and every packet is u
 
 - **Bevy's space everywhere**: right-handed, Y up, metres, −Z forward. Code copied from k23 (Unity's left-handed
   axes) is turned once, when it is copied, with its tests; nothing converts at run time.
-- The simulation computes in `f32` with Bevy's glam (0.32). parry3d's and rapier3d's types convert in the module that
-  calls them.
+- The simulation computes in `f32` with Bevy's glam (0.33), which parry3d 0.31 computes in too, so its vectors pass
+  as they are ([ADR 0014](../adr/0014-the-engine-is-k23s-core-turned-to-bevys-axes-at-30-hz.md)). rapier3d's types
+  convert in the module that calls them.
 
 ## The simulation
 
@@ -106,7 +107,7 @@ the use is confined to one module.
 
 ## Formatting, lints, tests
 
-- `cargo fmt`, and `cargo clippy --all-targets` warning-free before work is called done. The workspace `Cargo.toml`
+- `cargo fmt`, and `cargo clippy --workspace --all-targets` warning-free before work is called done. The workspace `Cargo.toml`
   carries the lints (`cast_possible_truncation`, `cast_sign_loss`, `cast_possible_wrap`, `unwrap_used`,
   `too_many_lines`); every crate has `[lints] workspace = true`; `clippy.toml` holds `too-many-lines-threshold = 100`
   and `allow-unwrap-in-tests = true`.

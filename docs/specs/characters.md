@@ -61,7 +61,8 @@ is a dive forward.
 
 ## Showing it
 
-- **Driven** (the default): one soldier south of the outpost, following the ground's height. The window holds
+- **Driven** (the default): this player's soldier, a walker on the server it plays through
+  ([the client](client.md), [ADR 0017](../adr/0017-the-window-plays-through-a-session-whatever-its-role.md)), and every other walker the server shows as a soldier too. The window holds
   the cursor and the mouse turns the view (Escape lets the cursor go, a click takes it back). WASD moves the
   soldier the way the view looks, and its body turns to face the way it goes, the short way round
   ([ADR 0012](../adr/0012-the-body-faces-the-way-it-goes.md)); C crouches and Z lies down (each again stands);
@@ -83,8 +84,8 @@ same moment every time.
 
 ## What is not built
 
-- **The soldier moves in the client alone**, with no collision; the server's walker
-  ([roadmap P1.2](../plans/roadmap.md#phase-1--the-spine-sixteen-players-on-one-server)) replaces that.
+- Other players' soldiers stand and never aim, and lying down is the server's crouch drawn lying
+  ([the client](client.md#what-is-not-built)). Props do not block.
 - No shot is fired: aiming points the rifle and nothing more (roadmap P2.4). No aiming lying down; the head does
   not come down to the sights; the rifle points along the view from the shoulder, not at what the dot is on.
 - No vault, lean, takedown or carry ([animations](../plans/animations.md)); not aiming, the head does not turn
@@ -100,7 +101,7 @@ same moment every time.
   `a_planted_foot_stays_where_it_was_put`, `a_step_ends_where_the_next_begins`,
   `a_leg_keeps_its_bones_lengths_and_bends_forward`, `a_gait_eases_into_another`,
   `a_shouldered_rifle_points_along_the_sight_with_its_top_up`
-- `crates/quiet/src/character.rs`: `read_clips`, `Stance`, `Pace`, `steer`, `facing`, `turned`, `follow`, `STILL`,
+- `crates/quiet/src/character.rs`: `read_clips`, `Stance`, `Pace`, `intend`, `carry`, `facing`, `turned`, `follow`, `STILL`,
   `EASE`, `TILT`, `PER_ROW`; tests `the_converted_soldiers_table_reads`,
   `every_stance_and_pace_has_a_gait_that_goes`, `a_body_faces_the_way_it_goes_and_turns_the_short_way`
 - `tools/blender/character.py`, `assets/characters/soldier.ron`

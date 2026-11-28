@@ -1,0 +1,19 @@
+[package]
+name = "quiet-server"
+description = "The valley hosted over UDP: the world both ends make, a host that lets players in as walkers, its serving thread, dummies, bots and the soak."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+bevy_ecs.workspace = true
+# The soak's command line (`src/bin/quiet-soak.rs`).
+clap.workspace = true
+glam.workspace = true
+quiet-engine.workspace = true
+quiet-net.workspace = true
+quiet-world.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

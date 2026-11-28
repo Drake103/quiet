@@ -13,10 +13,28 @@ publish = false
 # Pinned exactly and upgraded deliberately (ADR 0001); 0.20.1 for its renderer (ADR 0009). hlk, blocks and berlin
 # are on 0.19.1: what is copied from them is ported as it is copied.
 bevy = "=0.20.1"
+# The simulation's world, schedule and change ticks, with no Bevy app (ADR 0004); `serialize` writes an `Entity`.
+bevy_ecs = { version = "=0.20.1", default-features = false, features = ["std", "serialize"] }
 clap = { version = "4", features = ["derive"] }
+# The simulation's vectors: the glam Bevy 0.20.1 builds, which parry3d 0.31 computes in too.
+glam = { version = "0.33", features = ["serde"] }
+# What the simulation collides with: ray casts and capsule sweeps against a level's triangles (ADR 0004 §3). k23's
+# version, which builds on glam 0.33 too.
+parry3d = { version = "0.31.1", default-features = false, features = ["required-features", "std", "alloc"] }
+# Components, commands and recordings as bytes: the fingerprint, replicas, and later the wire.
+postcard = { version = "1.1", default-features = false, features = ["use-std"] }
+# The simulation's crate, which the netcode wraps (ADR 0004, ADR 0015).
+quiet-engine = { path = "crates/quiet-engine" }
+# The netcode over it, which the server hosts and the bots join through (ADR 0015).
+quiet-net = { path = "crates/quiet-net" }
+quiet-server = { path = "crates/quiet-server" }
+# The valley's ground, which the server walks on and the client draws (ADR 0016).
+quiet-world = { path = "crates/quiet-world" }
 # A character's table of clips (`assets/characters/*.ron`): the RON and serde Bevy already builds.
 ron = "0.12"
 serde = { version = "1", features = ["derive"] }
+# A library crate's error enum (`docs/guidelines/coding.md`).
+thiserror = "2"
 
 # The rules `docs/guidelines/coding.md` states, checked by the build. Every crate opts in with
 # `[lints] workspace = true`; every library crate also refuses printing (`#![warn(...)]` in `lib.rs`).
